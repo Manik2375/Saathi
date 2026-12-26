@@ -10,7 +10,7 @@ export const transcribeAudio = async (path : string) => {
     form.append("model", "saaras:v1")
     form.append("language_dode", "unknown")
 
-    const response = await axios.post("https://api.sarvam.ai/speech-tot-text", form. {
+    const response = await axios.post("https://api.sarvam.ai/speech-to-text", form. {
         headers : {
             ...form.getHeaders(),
             "api-subscription-key" : SARVAM_API_KEY
