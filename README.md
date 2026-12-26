@@ -1,110 +1,81 @@
-# Saathi
+<div align="center">
+  <img src="./assets/android-icon-foreground.png" alt="Saathi icon" width="120" height="120" />
+  <h1>Saathi</h1>
+  <p><strong>A calm, everyday voice companion built for Indian families and elders.</strong></p>
+  <p><em>Built for the Sarvam Year End Hackathon.</em></p>
+</div>
 
-A calm, accessible Android voice companion built with **Expo (React Native + TypeScript)**. Designed with generous whitespace, large high-contrast typography, soft off-white surfaces (`#F7F5F0`), warm terracotta accents (`#C86D51`), and smooth spring animations powered by `react-native-reanimated`.
+---
 
-> **Current status:** Local-only Android dev build. Real device permissions and capture are wired for **Microphone**, **SMS**, **Gallery**, and **Camera**, plus a built-in **Dev Mode Inspector**. Backend services (speech-to-text, bill parsing, OCR read-aloud, calling, and WhatsApp sending) are not connected yet.
+## About Saathi
 
-## Features
+Smartphones can feel crowded, tiny, and overwhelming—especially for parents and grandparents who just want simple help in their own language.
 
-- **4-step onboarding & main flow**
-  1. **Welcome Screen** — Branded Saathi icon banner, animated breathing emblem, greeting, and Get Started action.
-  2. **Language Selection** — Large cards for 7 Indian languages in native script + English label, persisted in `AsyncStorage`.
-  3. **Permissions Setup** — Plain-language rows requesting real Android runtime permissions for Microphone, SMS, Gallery, and Camera (plus a preview toggle for Contacts & Calls).
-  4. **Home / Ready Screen** — Large gradient animated mic orb with live audio-level metering halo, real audio recording & playback (`expo-audio`), quick actions for **Check bills** (real SMS inbox count) and **Read photo** (Camera or Gallery picker sheet with preview card), and a Settings sheet with confirmation dialog previews.
-- **Full 7-Language UI Localization**
-  - English, Hindi (`हिन्दी`), Tamil (`தமிழ்`), Telugu (`తెలుగు`), Marathi (`मराठी`), Bengali (`বাংলা`), and Kannada (`ಕನ್ನಡ`).
-  - All screens, sheets, status messages, and Android SMS permission rationale dialogs follow the selected language.
-  - **Dev Mode** intentionally remains in English.
-- **Built-in Dev Mode Inspector**
-  - Toggle **Dev Mode** in the top bar on the Home screen to reveal the **Open Gallery & SMS Inspector** link.
-  - Inspect real recent **Gallery** photos (thumbnails, filename, dimensions, timestamp, raw `content://` URI), real **SMS** inbox messages, and live **Permission Status** in a dedicated screen.
-- **Local Native SMS Reader Module**
-  - Custom autolinked Expo Kotlin module at `modules/saathi-sms/` querying Android's `Telephony.Sms.Inbox.CONTENT_URI` when `READ_SMS` is granted.
-- **Custom Branding & Native Splash Screen**
-  - Custom terracotta microphone icon across launcher icon, Android adaptive icon (foreground/background/monochrome), splash screen (`expo-splash-screen`), favicon, and Welcome screen banner.
+**Saathi** turns everyday phone tasks into a friendly conversation. Open the app, tap one big button, and speak naturally. Saathi listens carefully, replies in a warm and respectful voice, and keeps every screen calm, large, and effortless to read.
 
-## Project Structure
+<div align="center">
+  <img src="./docs/app-home.jpg" alt="Saathi home screen in Hindi" width="320" />
+</div>
 
-```text
-Saathi/
-├── App.tsx                       # Root state, AsyncStorage hydration, splash screen, screen transitions, back button
-├── app.json                      # Android package (com.saathi.app), permissions, config plugins
-├── assets/                       # Launcher, adaptive, monochrome, splash, and favicon PNG assets
-├── modules/
-│   └── saathi-sms/               # Local Expo Kotlin module for reading real Android SMS inbox
-└── src/
-    ├── components/
-    │   ├── ConfirmActionSheet.tsx
-    │   ├── PhotoPickerSheet.tsx
-    │   ├── PillButton.tsx
-    │   ├── ScreenTransition.tsx
-    │   ├── TranscriptCard.tsx
-    │   └── VoiceMicButton.tsx
-    ├── i18n/
-    │   └── strings.ts            # Typed translations for all 7 languages
-    ├── screens/
-    │   ├── DevInspectorScreen.tsx
-    │   ├── HomeScreen.tsx
-    │   ├── LanguageScreen.tsx
-    │   ├── PermissionsScreen.tsx
-    │   └── WelcomeScreen.tsx
-    ├── services/
-    │   └── mockAssistant.ts      # Languages metadata, AsyncStorage helpers, UI preview actions
-    ├── theme/
-    │   └── tokens.ts             # Colors, spacing, typography, radii, shadows
-    └── types/
-        └── assistant.ts          # Shared TypeScript types
-```
+### What makes Saathi thoughtful
+- **Speak in your own language** — Works in **Hindi, English, Tamil, Telugu, Marathi, Bengali, and Kannada**. Every button, message, and spoken reply follows your chosen language.
+- **Built for clarity and comfort** — Soft off-white background, generous spacing, large high-contrast text, and big touch-friendly buttons designed for older hands and eyes.
+- **One button, zero confusion** — Tap the warm microphone button to start speaking, see a clear **Mic On** indicator while listening, and hear Saathi speak back aloud while showing the reply on screen.
+- **Ready for bills, letters, and sharing** — Quickly check bills, take or pick a photo of any document, or share photos and PDFs directly to Saathi from WhatsApp, Gallery, or Files.
+- **Always safe before acting** — Clear confirmation screens before sensitive actions like calling family or sending a message.
 
-## Tech Stack
+---
 
-- **Expo SDK 58** / **React Native 0.88.2** / **React 19.3** / **TypeScript 6**
-- `expo-dev-client` (local development builds — no EAS cloud builds)
-- `expo-audio` (real microphone recording, dB metering, audio playback)
-- `expo-image-picker` (camera & gallery picker)
-- `expo-media-library` (real gallery querying via v58 `Query` API)
-- `expo-splash-screen`, `expo-haptics`, `expo-linear-gradient`, `expo-status-bar`
-- `react-native-reanimated` + `react-native-worklets`
-- `@react-native-async-storage/async-storage`
-- `react-native-safe-area-context`, `@expo/vector-icons`
+## Development Steps
 
-## Local Android Setup (Linux)
+Follow these steps to run **Saathi** locally on your Android phone (no cloud build required).
 
-### Prerequisites
+### 1. Prerequisites
 - **Node.js 22+** and **npm**
-- **JDK 25** (on Fedora 44: `sudo dnf install -y java-25-openjdk-devel` — note that Gradle `9.4.1` pinned by Expo SDK 58 supports JDK 17–26, not JDK 27)
-- **Android SDK** (via Android Studio Standard setup, installing to `~/Android/Sdk`)
+- **JDK 25** (on Fedora: `sudo dnf install -y java-25-openjdk-devel`)
+- **Android SDK** (install **Android Studio** and complete the Standard setup so the SDK lives at `~/Android/Sdk`)
+- A **Sarvam AI API key** for voice transcription, chat replies, and speech output
+- An Android phone with **USB debugging** enabled (under **Settings → Developer options**)
 
-Add to `~/.bashrc` and run `source ~/.bashrc`:
+Add your Java and Android paths to `~/.bashrc`, then run `source ~/.bashrc`:
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
 export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$PATH:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin
 ```
 
-Enable **Developer options → USB debugging** on your Android phone, connect via USB, and verify:
-```bash
-adb devices
-```
-
-### Build & Run Locally (No EAS)
-
-**First-time native setup & install on your connected phone:**
+### 2. Install dependencies
 ```bash
 npm install
+cd server && npm install && cd ..
+```
+
+### 3. Configure and start the voice server
+Create `server/.env`:
+```env
+SARVAM_API_KEY=your_sarvam_api_key_here
+```
+
+Start the server:
+```bash
+cd server
+npm run dev
+```
+It runs on port `3000` (`http://<your-computer-ip>:3000`). Make sure your phone and computer are on the same Wi-Fi network.
+
+### 4. Build and install the Android app (first time)
+```bash
 npx expo prebuild --platform android
 echo "sdk.dir=$HOME/Android/Sdk" > android/local.properties
 npx expo run:android --device
 ```
-*(Re-run `npx expo prebuild --platform android`, recreate `android/local.properties`, and re-run `npx expo run:android --device` whenever you add/change native modules or `app.json`.)*
+Select your connected Android phone when prompted. You only need to repeat this step when adding native packages or updating `app.json`.
 
-**Daily JS/TS iteration (no rebuild needed):**
+### 5. Daily development
+With the server running in one terminal, start the app in another:
 ```bash
 npx expo start
 ```
+Open **Saathi** on your phone—changes to the UI and app logic reload automatically as you save.
 
-### Checks
-```bash
-npx tsc --noEmit
-npx expo export --platform android --output-dir /tmp/saathi-bundle-check && rm -rf /tmp/saathi-bundle-check
-```
+If your computer's Wi-Fi IP changes, open **Settings** inside Saathi to update the **Server URL** and tap **Test**.

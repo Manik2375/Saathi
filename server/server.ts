@@ -146,7 +146,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             details: err?.response?.data || err.message,
         })
     } finally {
-        fs.unlink(audioPath, () => {})
+        fs.unlink(audioPath, () => { })
     }
 })
 
