@@ -1,0 +1,931 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInDown,
+  FadeOut,
+  SlideInDown,
+  SlideOutDown,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+  useAudioRecorder,
+  useAudioRecorderState,
+  type RecordingOptions,
+} from 'expo-audio';
+import * as ImagePicker from 'expo-image-picker';
+import { Feather } from '@expo/vector-icons';
+import {
+  getSmsPermissionAsync,
+  readSmsInboxAsync,
+  requestSmsPermissionAsync,
+} from '../../modules/saathi-sms';
+import { ConfirmActionSheet } from '../components/ConfirmActionSheet';
+import { PhotoPickerSheet } from '../components/PhotoPickerSheet';
+import { PillButton } from '../components/PillButton';
+import { TranscriptCard } from '../components/TranscriptCard';
+import { VoiceMicButton } from '../components/VoiceMicButton';
+import { getStrings } from '../i18n/strings';
+import {
+  formatDuration,
+  getLanguageByCode,
+  normalizeMeteringLevel,
+  PREVIEW_CALL_ACTION,
+  PREVIEW_WHATSAPP_ACTION,
+} from '../services/mockAssistant';
+import {
+  colors,
+  radii,
+  shadows,
+  spacing,
+  touchTarget,
+  typography,
+} from '../theme/tokens';
+import type {
+  ActivityCardData,
+  AssistantState,
+  LanguageCode,
+  PendingAction,
+} from '../types/assistant';
+
+const RECORDING_OPTIONS: RecordingOptions = {
+  ...RecordingPresets.HIGH_QUALITY,
+  isMeteringEnabled: true,
+};
+
+interface HomeScreenProps {
+  languageCode: LanguageCode | null;
+  devMode: boolean;
+  onToggleDevMode: () => void;
+  onOpenDevInspector: () => void;
+  onChangeLanguage: () => void;
+  onOpenPermissions: () => void;
+  onRestartOnboarding: () => void;
+}
+
+export function HomeScreen({
+  languageCode,
+  devMode,
+  onToggleDevMode,
+  onOpenDevInspector,
+  onChangeLanguage,
+  onOpenPermissions,
+  onRestartOnboarding,
+}: HomeScreenProps) {
+  const insets = useSafeAreaInsets();
+  const language = getLanguageByCode(languageCode);
+  const strings = getStrings(languageCode);
+
+  const recorder = useAudioRecorder(RECORDING_OPTIONS);
+  const recorderState = useAudioRecorderState(recorder, 100);
+
+  const [lastClipUri, setLastClipUri] = useState<string | null>(null);
+  const player = useAudioPlayer(lastClipUri);
+  const playerStatus = useAudioPlayerStatus(player);
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [activityCard, setActivityCard] = useState<ActivityCardData | null>(null);
+  const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<PendingAction | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (recorder.isRecording) {
+        void recorder.stop().catch(() => {});
+      }
+    };
+  }, [recorder]);
+
+  const isListening = recorderState.isRecording;
+  const isPlayingBack = playerStatus.playing;
+
+  const assistantState: AssistantState = isListening
+    ? 'listening'
+    : isSaving
+      ? 'thinking'
+      : isPlayingBack
+        ? 'speaking'
+        : 'idle';
+
+  const audioLevel = isListening
+    ? normalizeMeteringLevel(recorderState.metering)
+    : 0;
+
+  const handleTogglePlayback = useCallback(() => {
+    if (!lastClipUri) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+    if (playerStatus.playing) {
+      player.pause();
+      return;
+    }
+
+    void setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+    });
+    if (playerStatus.duration > 0 && playerStatus.currentTime >= playerStatus.duration - 0.1) {
+      void player.seekTo(0);
+    }
+    player.play();
+  }, [lastClipUri, player, playerStatus.currentTime, playerStatus.duration, playerStatus.playing]);
+
+  const handleMicPress = useCallback(async () => {
+    if (isSaving) return;
+
+    if (isPlayingBack) {
+      player.pause();
+      return;
+    }
+
+    if (isListening) {
+      setIsSaving(true);
+      const capturedMillis = recorderState.durationMillis;
+      try {
+        await recorder.stop();
+        await setAudioModeAsync({
+          allowsRecording: false,
+          playsInSilentMode: true,
+        });
+        const uri = recorder.uri ?? recorderState.url;
+        if (uri) {
+          setLastClipUri(uri);
+          setActivityCard({
+            id: `rec-${Date.now()}`,
+            kind: 'recording',
+            durationMillis: capturedMillis,
+            uri,
+          });
+        } else {
+          setActivityCard({
+            id: `notice-${Date.now()}`,
+            kind: 'notice',
+            title: strings.home.notices.recordingStoppedTitle,
+            message: strings.home.notices.recordingStoppedBody,
+          });
+        }
+      } catch {
+        setActivityCard({
+          id: `err-${Date.now()}`,
+          kind: 'notice',
+          title: strings.home.notices.micIssueTitle,
+          message: strings.home.notices.micIssueBody,
+        });
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
+
+    try {
+      const permission = await requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        setActivityCard({
+          id: `perm-${Date.now()}`,
+          kind: 'notice',
+          title: strings.home.notices.micPermOffTitle,
+          message: strings.home.notices.micPermOffBody,
+        });
+        return;
+      }
+
+      setActivityCard(null);
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+    } catch {
+      setActivityCard({
+        id: `start-err-${Date.now()}`,
+        kind: 'notice',
+        title: strings.home.notices.micUnavailableTitle,
+        message: strings.home.notices.micUnavailableBody,
+      });
+    }
+  }, [
+    isListening,
+    isPlayingBack,
+    isSaving,
+    player,
+    recorder,
+    recorderState.durationMillis,
+    recorderState.url,
+    strings.home.notices,
+  ]);
+
+  const handleCheckBills = useCallback(async () => {
+    if (isPlayingBack) {
+      player.pause();
+    }
+    const alreadyGranted = await getSmsPermissionAsync();
+    const granted = alreadyGranted
+      ? true
+      : await requestSmsPermissionAsync({
+          title: strings.permissions.smsDialog.title,
+          message: strings.permissions.smsDialog.message,
+          buttonPositive: strings.permissions.smsDialog.allow,
+          buttonNegative: strings.permissions.smsDialog.cancel,
+        });
+
+    if (!granted) {
+      setActivityCard({
+        id: `sms-perm-${Date.now()}`,
+        kind: 'notice',
+        title: strings.home.notices.smsPermTitle,
+        message: strings.home.notices.smsPermBody,
+      });
+      return;
+    }
+
+    const inbox = await readSmsInboxAsync(50);
+    setActivityCard({
+      id: `sms-ok-${Date.now()}`,
+      kind: 'notice',
+      title: strings.home.notices.smsReadyTitle,
+      message:
+        inbox.length > 0
+          ? strings.home.notices.smsReadyCount(inbox.length)
+          : strings.home.notices.smsReadyEmpty,
+    });
+  }, [isPlayingBack, player, strings.home.notices, strings.permissions.smsDialog]);
+
+  const handleTakePhoto = useCallback(async () => {
+    setPhotoSheetOpen(false);
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      setActivityCard({
+        id: `cam-perm-${Date.now()}`,
+        kind: 'notice',
+        title: strings.home.notices.cameraPermTitle,
+        message: strings.home.notices.cameraPermBody,
+      });
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      quality: 0.9,
+      allowsEditing: false,
+    });
+
+    if (!result.canceled && result.assets[0]) {
+      const asset = result.assets[0];
+      setActivityCard({
+        id: `photo-cam-${Date.now()}`,
+        kind: 'photo',
+        uri: asset.uri,
+        width: asset.width,
+        height: asset.height,
+        fileName: asset.fileName ?? null,
+        source: 'camera',
+      });
+    }
+  }, [strings.home.notices]);
+
+  const handleChooseGallery = useCallback(async () => {
+    setPhotoSheetOpen(false);
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setActivityCard({
+        id: `gal-perm-${Date.now()}`,
+        kind: 'notice',
+        title: strings.home.notices.galleryPermTitle,
+        message: strings.home.notices.galleryPermBody,
+      });
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.9,
+      allowsEditing: false,
+    });
+
+    if (!result.canceled && result.assets[0]) {
+      const asset = result.assets[0];
+      setActivityCard({
+        id: `photo-gal-${Date.now()}`,
+        kind: 'photo',
+        uri: asset.uri,
+        width: asset.width,
+        height: asset.height,
+        fileName: asset.fileName ?? null,
+        source: 'gallery',
+      });
+    }
+  }, [strings.home.notices]);
+
+  const handleConfirmAction = useCallback(
+    (action: PendingAction) => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setConfirmAction(null);
+      setActivityCard({
+        id: `confirm-${Date.now()}`,
+        kind: 'notice',
+        title: strings.home.notices.confirmPreviewTitle,
+        message:
+          action.kind === 'call'
+            ? strings.home.notices.confirmCallDone
+            : strings.home.notices.confirmWhatsappDone,
+      });
+    },
+    [strings.home.notices]
+  );
+
+  const handleCancelAction = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setConfirmAction(null);
+  }, []);
+
+  const openActionPreview = useCallback(
+    (action: PendingAction) => {
+      setSettingsOpen(false);
+      setActivityCard({
+        id: `preview-${action.id}-${Date.now()}`,
+        kind: 'notice',
+        title:
+          action.kind === 'call'
+            ? strings.home.notices.callPreviewTitle
+            : strings.home.notices.whatsappPreviewTitle,
+        message: strings.home.notices.actionPreviewBody,
+        pendingAction: action,
+      });
+      setConfirmAction(action);
+    },
+    [strings.home.notices]
+  );
+
+  const statusText = isPlayingBack
+    ? strings.home.statusPlaying
+    : assistantState === 'listening'
+      ? strings.home.statusListening(formatDuration(recorderState.durationMillis))
+      : assistantState === 'thinking'
+        ? strings.home.statusSaving
+        : strings.home.statusIdle;
+  const showCard = activityCard !== null && !isListening;
+
+  return (
+    <View
+      style={[
+        styles.container,
+        {
+          paddingTop: insets.top + spacing.md,
+          paddingBottom: Math.max(insets.bottom, spacing.xl) + spacing.sm,
+        },
+      ]}
+    >
+      {/* Top bar with Language pill, Dev Mode toggle, Settings */}
+      <View style={styles.topBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Selected language ${language.englishName}. Tap to switch`}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            if (isListening) {
+              void recorder.stop().catch(() => {});
+            }
+            if (isPlayingBack) {
+              player.pause();
+            }
+            onChangeLanguage();
+          }}
+          style={({ pressed }) => [
+            styles.languagePill,
+            pressed && styles.pillPressed,
+          ]}
+        >
+          <Feather name="globe" size={18} color={colors.accent} />
+          <Text style={styles.languagePillText} numberOfLines={1}>
+            {language.nativeName}
+          </Text>
+          <Feather name="chevron-down" size={17} color={colors.textSecondary} />
+        </Pressable>
+
+        <View style={styles.topRightGroup}>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: devMode }}
+            accessibilityLabel="Toggle developer mode"
+            onPress={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              onToggleDevMode();
+            }}
+            style={({ pressed }) => [
+              styles.devPill,
+              devMode && styles.devPillActive,
+              pressed && styles.devPillPressed,
+            ]}
+          >
+            <View style={[styles.devDot, devMode && styles.devDotActive]} />
+            <Text style={[styles.devPillText, devMode && styles.devPillTextActive]}>
+              Dev Mode
+            </Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+            onPress={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setSettingsOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.settingsButton,
+              pressed && styles.pillPressed,
+            ]}
+          >
+            <Feather name="settings" size={22} color={colors.textPrimary} />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Link to Dev Inspector page — ONLY visible when Dev Mode is ON */}
+      {devMode ? (
+        <Animated.View entering={FadeInDown.springify().damping(16).stiffness(240)}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open Gallery and SMS Inspector"
+            onPress={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              onOpenDevInspector();
+            }}
+            style={({ pressed }) => [
+              styles.devBanner,
+              pressed && styles.devBannerPressed,
+            ]}
+          >
+            <View style={styles.devBannerLeft}>
+              <Feather name="terminal" size={18} color={colors.devAccent} />
+              <Text style={styles.devBannerText}>
+                Open Gallery & SMS Inspector
+              </Text>
+            </View>
+            <Feather name="arrow-right" size={20} color={colors.white} />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+
+      {/* Center Apple-style voice stage */}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.centerContent}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
+        <View style={styles.stageWrap}>
+          <VoiceMicButton
+            state={assistantState}
+            audioLevel={audioLevel}
+            onPress={() => {
+              void handleMicPress();
+            }}
+          />
+
+          <Text style={styles.statusText}>{statusText}</Text>
+
+          {assistantState === 'idle' && !activityCard ? (
+            <Text style={styles.hintText}>{strings.home.hintIdle}</Text>
+          ) : null}
+
+          {isListening ? (
+            <Text style={styles.hintText}>{strings.home.hintListening}</Text>
+          ) : null}
+        </View>
+
+        <View style={styles.cardSlot}>
+          {showCard ? (
+            <TranscriptCard
+              card={activityCard}
+              strings={strings.transcript}
+              isPlaying={isPlayingBack}
+              onTogglePlayback={handleTogglePlayback}
+              onChangePhoto={() => setPhotoSheetOpen(true)}
+              onDismiss={() => {
+                if (isPlayingBack) {
+                  player.pause();
+                }
+                setActivityCard(null);
+              }}
+              onReviewAction={(action) => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setConfirmAction(action);
+              }}
+            />
+          ) : null}
+        </View>
+      </ScrollView>
+
+      {/* Bottom quick actions */}
+      <View style={styles.quickActionsRow}>
+        <PillButton
+          label={strings.home.checkBills}
+          variant="secondary"
+          onPress={() => {
+            void handleCheckBills();
+          }}
+          leftIcon={<Feather name="file-text" size={20} color={colors.accent} />}
+          style={styles.quickPill}
+          textStyle={styles.quickPillText}
+        />
+        <PillButton
+          label={strings.home.readPhoto}
+          accessibilityLabel={strings.photoSheet.title}
+          variant="secondary"
+          onPress={() => setPhotoSheetOpen(true)}
+          leftIcon={<Feather name="camera" size={20} color={colors.accent} />}
+          style={styles.quickPill}
+          textStyle={styles.quickPillText}
+        />
+      </View>
+
+      {/* Take Photo / Choose Gallery sheet */}
+      <PhotoPickerSheet
+        visible={photoSheetOpen}
+        strings={strings.photoSheet}
+        onClose={() => setPhotoSheetOpen(false)}
+        onTakePhoto={() => {
+          void handleTakePhoto();
+        }}
+        onChooseGallery={() => {
+          void handleChooseGallery();
+        }}
+      />
+
+      {/* Call / WhatsApp confirmation sheet */}
+      <ConfirmActionSheet
+        action={confirmAction}
+        strings={strings.confirmSheet}
+        onCancel={handleCancelAction}
+        onConfirm={handleConfirmAction}
+      />
+
+      {/* Settings sheet */}
+      <Modal
+        visible={settingsOpen}
+        transparent
+        animationType="none"
+        statusBarTranslucent
+        onRequestClose={() => setSettingsOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Animated.View
+            entering={FadeIn.duration(200)}
+            exiting={FadeOut.duration(160)}
+            style={styles.backdrop}
+          >
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setSettingsOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel={strings.home.settings.done}
+            />
+          </Animated.View>
+
+          <Animated.View
+            entering={SlideInDown.duration(320).easing(Easing.out(Easing.cubic))}
+            exiting={SlideOutDown.duration(220)}
+            style={[
+              styles.settingsSheet,
+              { paddingBottom: Math.max(insets.bottom, spacing.xl) + spacing.md },
+            ]}
+          >
+            <View style={styles.handle} />
+            <Text style={styles.settingsTitle}>{strings.home.settings.title}</Text>
+            <Text style={styles.settingsNote}>{strings.home.settings.subtitle}</Text>
+
+            <View style={styles.settingsGroup}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => openActionPreview(PREVIEW_CALL_ACTION)}
+                style={({ pressed }) => [
+                  styles.settingsRow,
+                  pressed && styles.settingsRowPressed,
+                ]}
+              >
+                <Feather name="phone-call" size={21} color={colors.accent} />
+                <Text style={styles.settingsRowText}>
+                  {strings.home.settings.previewCall}
+                </Text>
+                <Feather name="chevron-right" size={20} color={colors.textMuted} />
+              </Pressable>
+
+              <View style={styles.rowDivider} />
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => openActionPreview(PREVIEW_WHATSAPP_ACTION)}
+                style={({ pressed }) => [
+                  styles.settingsRow,
+                  pressed && styles.settingsRowPressed,
+                ]}
+              >
+                <Feather name="message-circle" size={21} color={colors.accent} />
+                <Text style={styles.settingsRowText}>
+                  {strings.home.settings.previewWhatsapp}
+                </Text>
+                <Feather name="chevron-right" size={20} color={colors.textMuted} />
+              </Pressable>
+
+              <View style={styles.rowDivider} />
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setSettingsOpen(false);
+                  onOpenPermissions();
+                }}
+                style={({ pressed }) => [
+                  styles.settingsRow,
+                  pressed && styles.settingsRowPressed,
+                ]}
+              >
+                <Feather name="shield" size={21} color={colors.textSecondary} />
+                <Text style={styles.settingsRowText}>
+                  {strings.home.settings.reviewPermissions}
+                </Text>
+                <Feather name="chevron-right" size={20} color={colors.textMuted} />
+              </Pressable>
+
+              <View style={styles.rowDivider} />
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setSettingsOpen(false);
+                  if (isPlayingBack) {
+                    player.pause();
+                  }
+                  setActivityCard(null);
+                  onRestartOnboarding();
+                }}
+                style={({ pressed }) => [
+                  styles.settingsRow,
+                  pressed && styles.settingsRowPressed,
+                ]}
+              >
+                <Feather name="rotate-ccw" size={21} color={colors.textSecondary} />
+                <Text style={styles.settingsRowText}>
+                  {strings.home.settings.backToWelcome}
+                </Text>
+                <Feather name="chevron-right" size={20} color={colors.textMuted} />
+              </Pressable>
+            </View>
+
+            <PillButton
+              label={strings.home.settings.done}
+              variant="subtle"
+              onPress={() => setSettingsOpen(false)}
+              style={styles.settingsDone}
+            />
+          </Animated.View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+    paddingHorizontal: spacing.xl,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  languagePill: {
+    minHeight: touchTarget.minSize,
+    maxWidth: 152,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    ...shadows.card,
+  },
+  languagePillText: {
+    ...typography.bodyMedium,
+    fontSize: 17,
+    color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  devPill: {
+    minHeight: touchTarget.minSize,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    ...shadows.card,
+  },
+  devPillActive: {
+    backgroundColor: colors.devDark,
+    borderColor: colors.devDark,
+  },
+  devPillPressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.96 }],
+  },
+  devDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.textMuted,
+  },
+  devDotActive: {
+    backgroundColor: colors.devAccent,
+  },
+  devPillText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  devPillTextActive: {
+    color: colors.white,
+  },
+  settingsButton: {
+    width: touchTarget.minSize,
+    height: touchTarget.minSize,
+    borderRadius: touchTarget.minSize / 2,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.card,
+  },
+  pillPressed: {
+    backgroundColor: colors.surfaceSubtle,
+  },
+  devBanner: {
+    minHeight: touchTarget.minSize,
+    marginTop: spacing.xs,
+    borderRadius: radii.pill,
+    backgroundColor: colors.devDark,
+    paddingHorizontal: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    ...shadows.card,
+  },
+  devBannerPressed: {
+    backgroundColor: colors.devDarkSoft,
+  },
+  devBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  devBannerText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.white,
+  },
+  scroll: {
+    flex: 1,
+  },
+  centerContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    gap: spacing.xl,
+  },
+  stageWrap: {
+    alignItems: 'center',
+  },
+  statusText: {
+    ...typography.title,
+    fontSize: 30,
+    lineHeight: 38,
+    color: colors.textPrimary,
+    textAlign: 'center',
+    marginTop: spacing.md,
+  },
+  hintText: {
+    ...typography.body,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+  },
+  cardSlot: {
+    width: '100%',
+    minHeight: 16,
+  },
+  quickActionsRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    paddingTop: spacing.md,
+  },
+  quickPill: {
+    flex: 1,
+    minHeight: touchTarget.pillHeight,
+    paddingHorizontal: spacing.md,
+    ...shadows.card,
+  },
+  quickPillText: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: colors.scrim,
+  },
+  settingsSheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radii.xl,
+    borderTopRightRadius: radii.xl,
+    paddingHorizontal: spacing.xxl,
+    paddingTop: spacing.md,
+    ...shadows.sheet,
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 48,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: colors.borderStrong,
+    marginBottom: spacing.xl,
+  },
+  settingsTitle: {
+    ...typography.title,
+    fontSize: 28,
+    lineHeight: 34,
+    color: colors.textPrimary,
+  },
+  settingsNote: {
+    ...typography.body,
+    fontSize: 17,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
+    marginBottom: spacing.xl,
+  },
+  settingsGroup: {
+    backgroundColor: colors.background,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  settingsRow: {
+    minHeight: 64,
+    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  settingsRowPressed: {
+    backgroundColor: colors.surfaceSubtle,
+  },
+  settingsRowText: {
+    ...typography.bodyMedium,
+    flex: 1,
+    color: colors.textPrimary,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: colors.border,
+    marginLeft: 54,
+  },
+  settingsDone: {
+    marginTop: spacing.xl,
+    width: '100%',
+  },
+});

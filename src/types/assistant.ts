@@ -1,0 +1,65 @@
+export type ScreenName = 'welcome' | 'language' | 'permissions' | 'home' | 'dev';
+
+export type LanguageCode = 'hi' | 'en' | 'ta' | 'te' | 'mr' | 'bn' | 'kn';
+
+export interface LanguageOption {
+  code: LanguageCode;
+  nativeName: string;
+  englishName: string;
+  greeting: string;
+  subtitle: string;
+}
+
+export type PermissionKey =
+  | 'microphone'
+  | 'sms'
+  | 'gallery'
+  | 'camera'
+  | 'contactsAndCalls';
+
+export interface PermissionItem {
+  key: PermissionKey;
+  title: string;
+  description: string;
+  icon: 'mic' | 'message-square' | 'image' | 'camera' | 'phone-call';
+  isReal: boolean;
+}
+
+export type PermissionsMap = Record<PermissionKey, boolean>;
+
+export type AssistantState = 'idle' | 'listening' | 'thinking' | 'speaking';
+
+export interface PendingAction {
+  id: string;
+  kind: 'call' | 'whatsapp';
+  contactName: string;
+  relation: string;
+  detail: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  messagePreview?: string;
+}
+
+export type ActivityCardData =
+  | {
+      id: string;
+      kind: 'recording';
+      durationMillis: number;
+      uri: string;
+    }
+  | {
+      id: string;
+      kind: 'photo';
+      uri: string;
+      width: number;
+      height: number;
+      fileName: string | null;
+      source: 'camera' | 'gallery';
+    }
+  | {
+      id: string;
+      kind: 'notice';
+      title: string;
+      message: string;
+      pendingAction?: PendingAction;
+    };

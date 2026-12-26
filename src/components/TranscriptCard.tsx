@@ -1,0 +1,266 @@
+import React from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, FadeOut } from 'react-native-reanimated';
+import { Feather } from '@expo/vector-icons';
+import { formatDuration } from '../services/mockAssistant';
+import type { AppStrings } from '../i18n/strings';
+import { colors, radii, shadows, spacing, touchTarget, typography } from '../theme/tokens';
+import type { ActivityCardData, PendingAction } from '../types/assistant';
+
+interface TranscriptCardProps {
+  card: ActivityCardData | null;
+  strings: AppStrings['transcript'];
+  isPlaying?: boolean;
+  onTogglePlayback?: () => void;
+  onChangePhoto?: () => void;
+  onDismiss?: () => void;
+  onReviewAction?: (action: PendingAction) => void;
+}
+
+export function TranscriptCard({
+  card,
+  strings,
+  isPlaying = false,
+  onTogglePlayback,
+  onChangePhoto,
+  onDismiss,
+  onReviewAction,
+}: TranscriptCardProps) {
+  if (!card) {
+    return null;
+  }
+
+  return (
+    <Animated.View
+      key={card.id}
+      entering={FadeInDown.springify().damping(18).stiffness(220)}
+      exiting={FadeOut.duration(180)}
+      style={styles.card}
+    >
+      {card.kind === 'recording' ? (
+        <>
+          <View style={styles.headerRow}>
+            <View style={styles.dot} />
+            <Text style={styles.label}>
+              {strings.voiceCaptured(formatDuration(card.durationMillis))}
+            </Text>
+            {onDismiss ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss card"
+                onPress={onDismiss}
+                hitSlop={12}
+                style={styles.closeBtn}
+              >
+                <Feather name="x" size={18} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Text style={styles.bodyText}>{strings.voiceBody}</Text>
+
+          {onTogglePlayback ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isPlaying ? strings.stopPlayback : strings.playBack}
+              onPress={onTogglePlayback}
+              style={({ pressed }) => [
+                styles.actionButton,
+                pressed && styles.actionButtonPressed,
+              ]}
+            >
+              <Feather
+                name={isPlaying ? 'square' : 'play'}
+                size={20}
+                color={colors.accentDeep}
+              />
+              <Text style={styles.actionButtonText}>
+                {isPlaying ? strings.stopPlayback : strings.playBack}
+              </Text>
+            </Pressable>
+          ) : null}
+        </>
+      ) : card.kind === 'photo' ? (
+        <>
+          <View style={styles.headerRow}>
+            <View style={styles.dot} />
+            <Text style={styles.label}>
+              {card.source === 'camera' ? strings.photoTaken : strings.photoSelected}
+            </Text>
+            {onDismiss ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear photo"
+                onPress={onDismiss}
+                hitSlop={12}
+                style={styles.closeBtn}
+              >
+                <Feather name="x" size={18} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.photoPreviewWrap}>
+            <Image
+              source={{ uri: card.uri }}
+              style={styles.photoPreview}
+              resizeMode="cover"
+            />
+          </View>
+
+          <Text style={styles.metaText}>
+            {card.fileName ? `${card.fileName} · ` : ''}
+            {card.width} × {card.height}
+          </Text>
+
+          <Text style={styles.bodyText}>
+            {card.source === 'camera'
+              ? strings.photoBodyCamera
+              : strings.photoBodyGallery}
+          </Text>
+
+          {onChangePhoto ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onChangePhoto}
+              style={({ pressed }) => [
+                styles.actionButton,
+                pressed && styles.actionButtonPressed,
+              ]}
+            >
+              <Feather name="camera" size={20} color={colors.accentDeep} />
+              <Text style={styles.actionButtonText}>{strings.pickAnotherPhoto}</Text>
+            </Pressable>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <View style={styles.headerRow}>
+            <View style={styles.dot} />
+            <Text style={styles.label}>{card.title}</Text>
+            {onDismiss ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss card"
+                onPress={onDismiss}
+                hitSlop={12}
+                style={styles.closeBtn}
+              >
+                <Feather name="x" size={18} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+          <Text style={styles.bodyText}>{card.message}</Text>
+
+          {card.pendingAction && onReviewAction ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Preview ${card.pendingAction.kind} confirmation`}
+              onPress={() => onReviewAction(card.pendingAction!)}
+              style={({ pressed }) => [
+                styles.actionButton,
+                pressed && styles.actionButtonPressed,
+              ]}
+            >
+              <Feather
+                name={card.pendingAction.kind === 'call' ? 'phone' : 'message-circle'}
+                size={20}
+                color={colors.accentDeep}
+              />
+              <Text style={styles.actionButtonText}>
+                {card.pendingAction.kind === 'call'
+                  ? strings.openCallConfirm
+                  : strings.openWhatsappConfirm}
+              </Text>
+              <Feather name="chevron-right" size={20} color={colors.accentDeep} />
+            </Pressable>
+          ) : null}
+        </>
+      )}
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    width: '100%',
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
+    ...shadows.card,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: spacing.sm,
+  },
+  dot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: colors.accent,
+  },
+  label: {
+    ...typography.label,
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surfaceSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoPreviewWrap: {
+    width: '100%',
+    height: 190,
+    borderRadius: radii.md,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceSubtle,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  photoPreview: {
+    width: '100%',
+    height: '100%',
+  },
+  metaText: {
+    ...typography.label,
+    fontSize: 15,
+    color: colors.textMuted,
+    marginBottom: spacing.xs,
+  },
+  bodyText: {
+    ...typography.body,
+    color: colors.textPrimary,
+  },
+  actionButton: {
+    marginTop: spacing.lg,
+    minHeight: touchTarget.minSize + 4,
+    borderRadius: radii.pill,
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  actionButtonPressed: {
+    opacity: 0.85,
+  },
+  actionButtonText: {
+    ...typography.button,
+    fontSize: 17,
+    color: colors.accentDeep,
+  },
+});
