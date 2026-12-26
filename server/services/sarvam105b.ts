@@ -8,7 +8,7 @@ export async function askSarvam(userMessage: string) {
   const response = await axios.post(
     "https://api.sarvam.ai/v1/chat/completions",
     {
-      model: "sarvam-m",
+      model: "sarvam-105b-conversations",
       messages: [
         {
           role: "system",

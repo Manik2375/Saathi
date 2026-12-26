@@ -86,6 +86,11 @@ export interface AppStrings {
   transcript: {
     voiceCaptured: (duration: string) => string;
     voiceBody: string;
+    youSaid: string;
+    saathiReply: string;
+    noWordsHeard: string;
+    serverFailedTitle: string;
+    retrySend: string;
     playBack: string;
     stopPlayback: string;
     photoTaken: string;
@@ -167,7 +172,7 @@ const en: AppStrings = {
   home: {
     statusIdle: 'Tap to Speak',
     statusListening: 'Listening...',
-    statusSaving: 'Saving...',
+    statusSaving: 'Thinking...',
     statusPlaying: 'Playing your voice',
     micOnBadge: (d) => `MIC ON · ${d}`,
     playingBadge: 'PLAYING',
@@ -214,10 +219,14 @@ const en: AppStrings = {
   },
   transcript: {
     voiceCaptured: (d) => `Voice captured · ${d}`,
-    voiceBody:
-      'Recorded cleanly from your microphone. Speech-to-text backend is not connected yet.',
-    playBack: 'Play back my voice',
-    stopPlayback: 'Stop playback',
+    voiceBody: 'Could not reach the Saathi server. Your voice is saved locally — you can play it back or retry.',
+    youSaid: 'You said',
+    saathiReply: 'Saathi',
+    noWordsHeard: 'No speech detected clearly.',
+    serverFailedTitle: 'Server unavailable',
+    retrySend: 'Try again',
+    playBack: 'Play my voice',
+    stopPlayback: 'Stop',
     photoTaken: 'Photo taken',
     photoSelected: 'Photo selected',
     photoBodyCamera: 'Loaded cleanly from your camera. Reading text aloud will be connected next.',
@@ -297,7 +306,7 @@ const hi: AppStrings = {
   home: {
     statusIdle: 'बोलने के लिए दबाएँ',
     statusListening: 'सुन रहा हूँ...',
-    statusSaving: 'सहेज रहा हूँ...',
+    statusSaving: 'सोच रहा हूँ...',
     statusPlaying: 'आपकी आवाज़ चल रही है',
     micOnBadge: (d) => `माइक चालू · ${d}`,
     playingBadge: 'चल रहा है',
@@ -343,8 +352,12 @@ const hi: AppStrings = {
   },
   transcript: {
     voiceCaptured: (d) => `आवाज़ रिकॉर्ड हुई · ${d}`,
-    voiceBody:
-      'माइक्रोफ़ोन से साफ़ रिकॉर्डिंग हो गई है। टेक्स्ट बदलने की सेवा अभी जुड़ी नहीं है।',
+    voiceBody: 'साथी सर्वर से संपर्क नहीं हो सका। आपकी आवाज़ फ़ोन में सुरक्षित है — दोबारा कोशिश करें।',
+    youSaid: 'आपने कहा',
+    saathiReply: 'साथी',
+    noWordsHeard: 'आवाज़ साफ़ सुनाई नहीं दी।',
+    serverFailedTitle: 'सर्वर उपलब्ध नहीं',
+    retrySend: 'फिर कोशिश करें',
     playBack: 'मेरी आवाज़ सुनें',
     stopPlayback: 'रोकें',
     photoTaken: 'फ़ोटो ली गई',
@@ -426,7 +439,7 @@ const ta: AppStrings = {
   home: {
     statusIdle: 'பேசத் தட்டவும்',
     statusListening: 'கேட்கிறேன்...',
-    statusSaving: 'சேமிக்கிறேன்...',
+    statusSaving: 'சிந்திக்கிறேன்...',
     statusPlaying: 'உங்கள் குரல் ஒலிக்கிறது',
     micOnBadge: (d) => `மைக் ஆன் · ${d}`,
     playingBadge: 'ஒலிக்கிறது',
@@ -472,7 +485,12 @@ const ta: AppStrings = {
   },
   transcript: {
     voiceCaptured: (d) => `குரல் பதிவானது · ${d}`,
-    voiceBody: 'உங்கள் மைக்ரோஃபோனில் இருந்து பதிவு செய்யப்பட்டது. உரையாக மாற்றும் சேவை இன்னும் இணைக்கப்படவில்லை.',
+    voiceBody: 'சர்வரைத் தொடர்புகொள்ள முடியவில்லை. உங்கள் குரல் சேமிக்கப்பட்டுள்ளது — மீண்டும் முயற்சிக்கவும்.',
+    youSaid: 'நீங்கள் சொன்னது',
+    saathiReply: 'சாத்தி',
+    noWordsHeard: 'பேச்சு தெளிவாகக் கேட்கவில்லை.',
+    serverFailedTitle: 'சர்வர் கிடைக்கவில்லை',
+    retrySend: 'மீண்டும் முயற்சி',
     playBack: 'என் குரலைக் கேள்',
     stopPlayback: 'நிறுத்து',
     photoTaken: 'படம் எடுக்கப்பட்டது',
@@ -554,7 +572,7 @@ const te: AppStrings = {
   home: {
     statusIdle: 'మాట్లాడటానికి నొక్కండి',
     statusListening: 'వింటున్నాను...',
-    statusSaving: 'సేవ్ అవుతోంది...',
+    statusSaving: 'ఆలోచిస్తున్నాను...',
     statusPlaying: 'మీ గొంతు వినిపిస్తోంది',
     micOnBadge: (d) => `మైక్ ఆన్ · ${d}`,
     playingBadge: 'ప్లే అవుతోంది',
@@ -600,7 +618,12 @@ const te: AppStrings = {
   },
   transcript: {
     voiceCaptured: (d) => `గొంతు రికార్డ్ అయింది · ${d}`,
-    voiceBody: 'మైక్రోఫోన్ నుండి స్పష్టంగా రికార్డ్ అయింది. టెక్స్ట్ మార్పిడి ఇంకా కనెక్ట్ కాలేదు.',
+    voiceBody: 'సర్వర్‌ను చేరుకోలేకపోయాము. మీ గొంతు సేవ్ అయింది — మళ్ళీ ప్రయత్నించండి.',
+    youSaid: 'మీరు చెప్పింది',
+    saathiReply: 'సాథి',
+    noWordsHeard: 'మాటలు స్పష్టంగా వినిపించలేదు.',
+    serverFailedTitle: 'సర్వర్ అందుబాటులో లేదు',
+    retrySend: 'మళ్ళీ ప్రయత్నించండి',
     playBack: 'నా గొంతు విను',
     stopPlayback: 'ఆపు',
     photoTaken: 'ఫోటో తీయబడింది',
@@ -682,7 +705,7 @@ const mr: AppStrings = {
   home: {
     statusIdle: 'बोलण्यासाठी दाबा',
     statusListening: 'ऐकत आहे...',
-    statusSaving: 'जतन होत आहे...',
+    statusSaving: 'विचार करत आहे...',
     statusPlaying: 'तुमचा आवाज सुरू आहे',
     micOnBadge: (d) => `माइक चालू · ${d}`,
     playingBadge: 'सुरू आहे',
@@ -728,7 +751,12 @@ const mr: AppStrings = {
   },
   transcript: {
     voiceCaptured: (d) => `आवाज रेकॉर्ड झाला · ${d}`,
-    voiceBody: 'मायक्रोफोनवरून स्पष्ट रेकॉर्डिंग झाले. मजकूर रूपांतरण अजून जोडलेले नाही.',
+    voiceBody: 'सर्व्हरशी संपर्क होऊ शकला नाही. तुमचा आवाज सुरक्षित आहे — पुन्हा प्रयत्न करा.',
+    youSaid: 'तुम्ही म्हणालात',
+    saathiReply: 'साथी',
+    noWordsHeard: 'बोलणे स्पष्ट ऐकू आले नाही.',
+    serverFailedTitle: 'सर्व्हर उपलब्ध नाही',
+    retrySend: 'पुन्हा प्रयत्न करा',
     playBack: 'माझा आवाज ऐका',
     stopPlayback: 'थांबवा',
     photoTaken: 'फोटो काढला',
@@ -810,7 +838,7 @@ const bn: AppStrings = {
   home: {
     statusIdle: 'কথা বলতে ট্যাপ করুন',
     statusListening: 'শুনছি...',
-    statusSaving: 'সংরক্ষণ হচ্ছে...',
+    statusSaving: 'ভাবছি...',
     statusPlaying: 'আপনার কণ্ঠ চলছে',
     micOnBadge: (d) => `মাইক চালু · ${d}`,
     playingBadge: 'চলছে',
@@ -856,7 +884,12 @@ const bn: AppStrings = {
   },
   transcript: {
     voiceCaptured: (d) => `কণ্ঠ রেকর্ড হয়েছে · ${d}`,
-    voiceBody: 'মাইক্রোফোন থেকে পরিষ্কার রেকর্ড হয়েছে। লেখায় রূপান্তর এখনও যুক্ত হয়নি।',
+    voiceBody: 'সার্ভারে পৌঁছানো যায়নি। আপনার কণ্ঠ সংরক্ষিত আছে — আবার চেষ্টা করুন।',
+    youSaid: 'আপনি বলেছেন',
+    saathiReply: 'সাথী',
+    noWordsHeard: 'কথা স্পষ্ট শোনা যায়নি।',
+    serverFailedTitle: 'সার্ভার পাওয়া যাচ্ছে না',
+    retrySend: 'আবার চেষ্টা করুন',
     playBack: 'আমার কণ্ঠ শুনুন',
     stopPlayback: 'থামান',
     photoTaken: 'ছবি তোলা হয়েছে',
@@ -938,7 +971,7 @@ const kn: AppStrings = {
   home: {
     statusIdle: 'ಮಾತನಾಡಲು ಒತ್ತಿ',
     statusListening: 'ಕೇಳುತ್ತಿದ್ದೇನೆ...',
-    statusSaving: 'ಉಳಿಸುತ್ತಿದೆ...',
+    statusSaving: 'ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ...',
     statusPlaying: 'ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸುತ್ತಿದೆ',
     micOnBadge: (d) => `ಮೈಕ್ ಆನ್ · ${d}`,
     playingBadge: 'ಕೇಳುತ್ತಿದೆ',
@@ -984,7 +1017,12 @@ const kn: AppStrings = {
   },
   transcript: {
     voiceCaptured: (d) => `ಧ್ವನಿ ರೆಕಾರ್ಡ್ ಆಗಿದೆ · ${d}`,
-    voiceBody: 'ಮೈಕ್ರೋಫೋನ್‌ನಿಂದ ಸ್ಪಷ್ಟವಾಗಿ ರೆಕಾರ್ಡ್ ಆಗಿದೆ. ಪಠ್ಯ ಪರಿವರ್ತನೆ ಇನ್ನೂ ಸಂಪರ್ಕಗೊಂಡಿಲ್ಲ.',
+    voiceBody: 'ಸರ್ವರ್ ಸಂಪರ್ಕಿಸಲಾಗಲಿಲ್ಲ. ನಿಮ್ಮ ಧ್ವನಿ ಉಳಿಸಲಾಗಿದೆ — ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+    youSaid: 'ನೀವು ಹೇಳಿದ್ದು',
+    saathiReply: 'ಸಾಥಿ',
+    noWordsHeard: 'ಮಾತು ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ.',
+    serverFailedTitle: 'ಸರ್ವರ್ ಲಭ್ಯವಿಲ್ಲ',
+    retrySend: 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ',
     playBack: 'ನನ್ನ ಧ್ವನಿ ಕೇಳಿ',
     stopPlayback: 'ನಿಲ್ಲಿಸಿ',
     photoTaken: 'ಫೋಟೋ ತೆಗೆಯಲಾಗಿದೆ',

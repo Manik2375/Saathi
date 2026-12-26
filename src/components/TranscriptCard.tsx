@@ -12,6 +12,7 @@ interface TranscriptCardProps {
   strings: AppStrings['transcript'];
   isPlaying?: boolean;
   onTogglePlayback?: () => void;
+  onRetrySend?: () => void;
   onChangePhoto?: () => void;
   onDismiss?: () => void;
   onReviewAction?: (action: PendingAction) => void;
@@ -22,6 +23,7 @@ export function TranscriptCard({
   strings,
   isPlaying = false,
   onTogglePlayback,
+  onRetrySend,
   onChangePhoto,
   onDismiss,
   onReviewAction,
@@ -44,12 +46,66 @@ export function TranscriptCard({
       exiting={FadeOut.duration(180)}
       style={styles.card}
     >
-      {card.kind === 'recording' ? (
+      {card.kind === 'response' ? (
         <>
           <View style={styles.headerRow}>
             <View style={styles.dot} />
             <Text style={styles.label}>
-              {strings.voiceCaptured(formatDuration(card.durationMillis))}
+              {strings.saathiReply} · {formatDuration(card.durationMillis)}
+            </Text>
+            {onDismiss ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss reply"
+                onPress={onDismiss}
+                hitSlop={12}
+                style={styles.closeBtn}
+              >
+                <Feather name="x" size={18} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.youSaidBubble}>
+            <Text style={styles.miniLabel}>{strings.youSaid}</Text>
+            <Text style={styles.youSaidText}>
+              {card.transcript ? `“${card.transcript}”` : strings.noWordsHeard}
+            </Text>
+          </View>
+
+          <View style={styles.answerSection}>
+            <Text style={styles.answerText}>{card.answer}</Text>
+          </View>
+
+          {onTogglePlayback ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isPlaying ? strings.stopPlayback : strings.playBack}
+              onPress={onTogglePlayback}
+              style={({ pressed }) => [
+                styles.subtleActionButton,
+                pressed && styles.actionButtonPressed,
+              ]}
+            >
+              <Feather
+                name={isPlaying ? 'square' : 'volume-2'}
+                size={18}
+                color={colors.textSecondary}
+              />
+              <Text style={styles.subtleActionText}>
+                {isPlaying ? strings.stopPlayback : strings.playBack}
+              </Text>
+            </Pressable>
+          ) : null}
+        </>
+      ) : card.kind === 'recording' ? (
+        <>
+          <View style={styles.headerRow}>
+            <View style={[styles.dot, card.errorMessage ? styles.dotError : null]} />
+            <Text style={styles.label}>
+              {card.errorMessage
+                ? strings.serverFailedTitle
+                : strings.voiceCaptured(formatDuration(card.durationMillis))}
             </Text>
             {onDismiss ? (
               <Pressable
@@ -65,27 +121,51 @@ export function TranscriptCard({
           </View>
 
           <Text style={styles.bodyText}>{strings.voiceBody}</Text>
-
-          {onTogglePlayback ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isPlaying ? strings.stopPlayback : strings.playBack}
-              onPress={onTogglePlayback}
-              style={({ pressed }) => [
-                styles.actionButton,
-                pressed && styles.actionButtonPressed,
-              ]}
-            >
-              <Feather
-                name={isPlaying ? 'square' : 'play'}
-                size={20}
-                color={colors.accentDeep}
-              />
-              <Text style={styles.actionButtonText}>
-                {isPlaying ? strings.stopPlayback : strings.playBack}
-              </Text>
-            </Pressable>
+          {card.errorMessage ? (
+            <Text style={styles.errorDetail}>{card.errorMessage}</Text>
           ) : null}
+
+          <View style={styles.dualRow}>
+            {onTogglePlayback ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isPlaying ? strings.stopPlayback : strings.playBack}
+                onPress={onTogglePlayback}
+                style={({ pressed }) => [
+                  styles.dualButton,
+                  styles.dualSecondary,
+                  pressed && styles.actionButtonPressed,
+                ]}
+              >
+                <Feather
+                  name={isPlaying ? 'square' : 'play'}
+                  size={18}
+                  color={colors.textPrimary}
+                />
+                <Text style={styles.dualSecondaryText} numberOfLines={1}>
+                  {isPlaying ? strings.stopPlayback : strings.playBack}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {onRetrySend ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.retrySend}
+                onPress={onRetrySend}
+                style={({ pressed }) => [
+                  styles.dualButton,
+                  styles.dualPrimary,
+                  pressed && styles.actionButtonPressed,
+                ]}
+              >
+                <Feather name="rotate-cw" size={18} color={colors.white} />
+                <Text style={styles.dualPrimaryText} numberOfLines={1}>
+                  {strings.retrySend}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </>
       ) : card.kind === 'photo' ? (
         <>
@@ -278,6 +358,102 @@ const styles = StyleSheet.create({
     height: 9,
     borderRadius: 5,
     backgroundColor: colors.accent,
+  },
+  dotError: {
+    backgroundColor: colors.danger,
+  },
+  youSaidBubble: {
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    marginTop: spacing.xs,
+    marginBottom: spacing.lg,
+    gap: 4,
+  },
+  miniLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    color: colors.textMuted,
+  },
+  youSaidText: {
+    fontSize: 17,
+    lineHeight: 24,
+    color: colors.textSecondary,
+    fontWeight: '400',
+  },
+  answerSection: {
+    paddingHorizontal: 2,
+  },
+  answerText: {
+    fontSize: 21,
+    lineHeight: 31,
+    fontWeight: '500',
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  subtleActionButton: {
+    marginTop: spacing.lg,
+    alignSelf: 'flex-start',
+    minHeight: 46,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceSubtle,
+    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  subtleActionText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  errorDetail: {
+    marginTop: spacing.sm,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.danger,
+    backgroundColor: colors.dangerSoft,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  dualRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+  },
+  dualButton: {
+    flex: 1,
+    minHeight: touchTarget.minSize,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  dualSecondary: {
+    backgroundColor: colors.surfaceSubtle,
+  },
+  dualSecondaryText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  dualPrimary: {
+    backgroundColor: colors.accent,
+  },
+  dualPrimaryText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.white,
+    flexShrink: 1,
   },
   label: {
     ...typography.label,

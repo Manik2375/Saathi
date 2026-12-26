@@ -1,0 +1,119 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const SERVER_URL_KEY = '@saathi/server_url';
+
+// Default points to the dev laptop's LAN IP so a physical phone on the same Wi-Fi connects immediately.
+export const DEFAULT_SERVER_URL = 'http://192.168.1.8:3000';
+
+export interface VoiceApiResponse {
+  transcript: string;
+  answer: string;
+}
+
+export function normalizeServerUrl(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_SERVER_URL;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `http://${trimmed}`;
+}
+
+export async function loadServerUrl(): Promise<string> {
+  try {
+    const saved = await AsyncStorage.getItem(SERVER_URL_KEY);
+    return saved ? normalizeServerUrl(saved) : DEFAULT_SERVER_URL;
+  } catch {
+    return DEFAULT_SERVER_URL;
+  }
+}
+
+export async function saveServerUrl(url: string): Promise<string> {
+  const normalized = normalizeServerUrl(url);
+  try {
+    await AsyncStorage.setItem(SERVER_URL_KEY, normalized);
+  } catch {
+    // Ignore storage write errors
+  }
+  return normalized;
+}
+
+export async function checkServerHealth(serverUrl: string): Promise<boolean> {
+  const baseUrl = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const res = await fetch(`${baseUrl}/health`, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export function uploadVoiceAudio(
+  audioUri: string,
+  serverUrl: string
+): Promise<VoiceApiResponse> {
+  const baseUrl = normalizeServerUrl(serverUrl);
+
+  // Use XMLHttpRequest instead of Expo's WinterCG fetch so React Native streams
+  // the local { uri, name, type } FormData part natively without hitting
+  // "Unsupported FormDataPart implementation".
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${baseUrl}/api/voice`);
+    xhr.timeout = 45000;
+
+    xhr.onload = () => {
+      let payload: {
+        transcript?: string;
+        answer?: string;
+        error?: string;
+        details?: unknown;
+      } | null = null;
+
+      try {
+        payload = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        payload = null;
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve({
+          transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
+          answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
+        });
+        return;
+      }
+
+      const detailText =
+        typeof payload?.details === 'string'
+          ? payload.details
+          : payload?.details
+            ? JSON.stringify(payload.details)
+            : payload?.error ?? `HTTP ${xhr.status}`;
+      reject(new Error(detailText));
+    };
+
+    xhr.onerror = () => {
+      reject(new Error(`Could not connect to ${baseUrl}. Check Wi-Fi and server status.`));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error('Request timed out. Please check your Wi-Fi and server.'));
+    };
+
+    const formData = new FormData();
+    formData.append('audio', {
+      uri: audioUri,
+      name: 'voice.m4a',
+      type: 'audio/mp4',
+    } as unknown as Blob);
+
+    xhr.send(formData);
+  });
+}

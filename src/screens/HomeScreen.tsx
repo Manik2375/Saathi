@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import Animated, {
@@ -47,13 +48,19 @@ import { TranscriptCard } from '../components/TranscriptCard';
 import { VoiceMicButton } from '../components/VoiceMicButton';
 import { getStrings } from '../i18n/strings';
 import {
+  checkServerHealth,
+  DEFAULT_SERVER_URL,
+  loadServerUrl,
+  saveServerUrl,
+  uploadVoiceAudio,
+} from '../services/api';
+import {
   formatDuration,
   getLanguageByCode,
   normalizeMeteringLevel,
   PREVIEW_CALL_ACTION,
   PREVIEW_WHATSAPP_ACTION,
 } from '../services/mockAssistant';
-import { sendVoiceToBackend } from '../services/saathiApi';
 import {
   colors,
   radii,
@@ -101,19 +108,37 @@ export function HomeScreen({
   const recorderState = useAudioRecorderState(recorder, 100);
 
   const [lastClipUri, setLastClipUri] = useState<string | null>(null);
+  const [lastDurationMs, setLastDurationMs] = useState(0);
   const player = useAudioPlayer(lastClipUri);
   const playerStatus = useAudioPlayerStatus(player);
 
-  const [isSaving, setIsSaving] = useState(false);
+  const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
+  const [serverUrlDraft, setServerUrlDraft] = useState(DEFAULT_SERVER_URL);
+  const [serverStatus, setServerStatus] = useState<'idle' | 'checking' | 'online' | 'offline'>('idle');
+
+  const [isSending, setIsSending] = useState(false);
   const [activityCard, setActivityCard] = useState<ActivityCardData | null>(null);
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<PendingAction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    void loadServerUrl().then((url) => {
+      if (active) {
+        setServerUrl(url);
+        setServerUrlDraft(url);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (recorder.isRecording) {
-        void recorder.stop().catch(() => {});
+        void recorder.stop().catch(() => { });
       }
     };
   }, [recorder]);
@@ -161,11 +186,51 @@ export function HomeScreen({
 
   const assistantState: AssistantState = isListening
     ? 'listening'
-    : isSaving
+    : isSending
       ? 'thinking'
       : isPlayingBack
         ? 'speaking'
         : 'idle';
+
+  const sendClipToServer = useCallback(
+    async (uri: string, durationMillis: number) => {
+      setIsSending(true);
+      try {
+        const result = await uploadVoiceAudio(uri, serverUrl);
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setActivityCard({
+          id: `resp-${Date.now()}`,
+          kind: 'response',
+          transcript: result.transcript,
+          answer: result.answer,
+          durationMillis,
+          uri,
+        });
+      } catch (err: unknown) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        setActivityCard({
+          id: `rec-err-${Date.now()}`,
+          kind: 'recording',
+          durationMillis,
+          uri,
+          errorMessage: err instanceof Error ? err.message : 'Server unreachable.',
+        });
+      } finally {
+        setIsSending(false);
+      }
+    },
+    [serverUrl]
+  );
+
+  const handleTestServer = useCallback(async () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const saved = await saveServerUrl(serverUrlDraft);
+    setServerUrl(saved);
+    setServerUrlDraft(saved);
+    setServerStatus('checking');
+    const ok = await checkServerHealth(saved);
+    setServerStatus(ok ? 'online' : 'offline');
+  }, [serverUrlDraft]);
 
   const audioLevel = isListening
     ? normalizeMeteringLevel(recorderState.metering)
@@ -191,7 +256,7 @@ export function HomeScreen({
   }, [lastClipUri, player, playerStatus.currentTime, playerStatus.duration, playerStatus.playing]);
 
   const handleMicPress = useCallback(async () => {
-    if (isSaving) return;
+    if (isSending) return;
 
     if (isPlayingBack) {
       player.pause();
@@ -199,7 +264,8 @@ export function HomeScreen({
     }
 
     if (isListening) {
-      setIsSaving(true);
+      setIsSending(true);
+      const capturedMillis = recorderState.durationMillis;
       try {
         await recorder.stop();
         await setAudioModeAsync({
@@ -208,15 +274,11 @@ export function HomeScreen({
         });
         const uri = recorder.uri ?? recorderState.url;
         if (uri) {
-          // send audio to Saaras → Sarvam 105B and show the AI answer
-          const result = await sendVoiceToBackend(uri);
-          setActivityCard({
-            id: `answer-${Date.now()}`,
-            kind: 'notice',
-            title: result.transcript,
-            message: result.answer,
-          });
+          setLastClipUri(uri);
+          setLastDurationMs(capturedMillis);
+          await sendClipToServer(uri, capturedMillis);
         } else {
+          setIsSending(false);
           setActivityCard({
             id: `notice-${Date.now()}`,
             kind: 'notice',
@@ -224,16 +286,14 @@ export function HomeScreen({
             message: strings.home.notices.recordingStoppedBody,
           });
         }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unknown error';
+      } catch {
+        setIsSending(false);
         setActivityCard({
           id: `err-${Date.now()}`,
           kind: 'notice',
           title: strings.home.notices.micIssueTitle,
-          message: msg,
+          message: strings.home.notices.micIssueBody,
         });
-      } finally {
-        setIsSaving(false);
       }
       return;
     }
@@ -268,11 +328,12 @@ export function HomeScreen({
   }, [
     isListening,
     isPlayingBack,
-    isSaving,
+    isSending,
     player,
     recorder,
     recorderState.durationMillis,
     recorderState.url,
+    sendClipToServer,
     strings.home.notices,
   ]);
 
@@ -284,11 +345,11 @@ export function HomeScreen({
     const granted = alreadyGranted
       ? true
       : await requestSmsPermissionAsync({
-          title: strings.permissions.smsDialog.title,
-          message: strings.permissions.smsDialog.message,
-          buttonPositive: strings.permissions.smsDialog.allow,
-          buttonNegative: strings.permissions.smsDialog.cancel,
-        });
+        title: strings.permissions.smsDialog.title,
+        message: strings.permissions.smsDialog.message,
+        buttonPositive: strings.permissions.smsDialog.allow,
+        buttonNegative: strings.permissions.smsDialog.cancel,
+      });
 
     if (!granted) {
       setActivityCard({
@@ -445,7 +506,7 @@ export function HomeScreen({
           onPress={() => {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             if (isListening) {
-              void recorder.stop().catch(() => {});
+              void recorder.stop().catch(() => { });
             }
             if (isPlayingBack) {
               player.pause();
@@ -589,6 +650,13 @@ export function HomeScreen({
               strings={strings.transcript}
               isPlaying={isPlayingBack}
               onTogglePlayback={handleTogglePlayback}
+              onRetrySend={
+                lastClipUri
+                  ? () => {
+                    void sendClipToServer(lastClipUri, lastDurationMs);
+                  }
+                  : undefined
+              }
               onChangePhoto={() => setPhotoSheetOpen(true)}
               onDismiss={() => {
                 if (isPlayingBack) {
@@ -682,6 +750,43 @@ export function HomeScreen({
             <View style={styles.handle} />
             <Text style={styles.settingsTitle}>{strings.home.settings.title}</Text>
             <Text style={styles.settingsNote}>{strings.home.settings.subtitle}</Text>
+
+            <View style={styles.serverBox}>
+              <View style={styles.serverHeaderRow}>
+                <Text style={styles.serverLabel}>Server URL</Text>
+                {serverStatus === 'online' ? (
+                  <Text style={styles.serverOnline}>Connected</Text>
+                ) : serverStatus === 'offline' ? (
+                  <Text style={styles.serverOffline}>Unreachable</Text>
+                ) : serverStatus === 'checking' ? (
+                  <Text style={styles.serverChecking}>Checking...</Text>
+                ) : null}
+              </View>
+              <View style={styles.serverInputRow}>
+                <TextInput
+                  value={serverUrlDraft}
+                  onChangeText={(text) => {
+                    setServerUrlDraft(text);
+                    setServerStatus('idle');
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  placeholder={DEFAULT_SERVER_URL}
+                  placeholderTextColor={colors.textMuted}
+                  style={styles.serverInput}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void handleTestServer();
+                  }}
+                  style={styles.testBtn}
+                >
+                  <Text style={styles.testBtnText}>Test</Text>
+                </Pressable>
+              </View>
+            </View>
 
             <View style={styles.settingsGroup}>
               <Pressable
@@ -1003,7 +1108,72 @@ const styles = StyleSheet.create({
     fontSize: 17,
     color: colors.textMuted,
     marginTop: spacing.xs,
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
+  },
+  serverBox: {
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.xs,
+  },
+  serverHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  serverLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: colors.textMuted,
+  },
+  serverOnline: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.success,
+  },
+  serverOffline: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.danger,
+  },
+  serverChecking: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  serverInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  serverInput: {
+    flex: 1,
+    minHeight: 46,
+    backgroundColor: colors.surface,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    paddingHorizontal: spacing.md,
+    fontSize: 15,
+    color: colors.textPrimary,
+  },
+  testBtn: {
+    minHeight: 46,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radii.sm,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  testBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.white,
   },
   settingsGroup: {
     backgroundColor: colors.background,

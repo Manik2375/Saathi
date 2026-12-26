@@ -42,35 +42,44 @@ export interface PendingAction {
 
 export type ActivityCardData =
   | {
-      id: string;
-      kind: 'recording';
-      durationMillis: number;
-      uri: string;
-    }
+    id: string;
+    kind: 'response';
+    transcript: string;
+    answer: string;
+    durationMillis: number;
+    uri: string;
+  }
   | {
-      id: string;
-      kind: 'photo';
-      uri: string;
-      width: number;
-      height: number;
-      fileName: string | null;
-      source: 'camera' | 'gallery';
-    }
+    id: string;
+    kind: 'recording';
+    durationMillis: number;
+    uri: string;
+    errorMessage?: string;
+  }
   | {
-      id: string;
-      kind: 'shared';
-      itemKind: 'image' | 'pdf' | 'file' | 'text';
-      uri?: string;
-      text?: string;
-      fileName: string;
-      mimeType: string;
-      sizeBytes?: number;
-      extraCount?: number;
-    }
+    id: string;
+    kind: 'photo';
+    uri: string;
+    width: number;
+    height: number;
+    fileName: string | null;
+    source: 'camera' | 'gallery';
+  }
   | {
-      id: string;
-      kind: 'notice';
-      title: string;
-      message: string;
-      pendingAction?: PendingAction;
-    };
+    id: string;
+    kind: 'shared';
+    itemKind: 'image' | 'pdf' | 'file' | 'text';
+    uri?: string;
+    text?: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes?: number;
+    extraCount?: number;
+  }
+  | {
+    id: string;
+    kind: 'notice';
+    title: string;
+    message: string;
+    pendingAction?: PendingAction;
+  };
