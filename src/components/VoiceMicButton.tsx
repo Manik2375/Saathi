@@ -14,27 +14,29 @@ import Animated, {
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { Feather } from '@expo/vector-icons';
-import { colors, shadows } from '../theme/tokens';
+import { colors } from '../theme/tokens';
 import type { AssistantState } from '../types/assistant';
 
 interface VoiceMicButtonProps {
   state: AssistantState;
   audioLevel?: number;
+  speakLabel: string;
+  stopLabel: string;
   onPress: () => void;
 }
 
-const CONTAINER_SIZE = 276;
-const BUTTON_SIZE = 156;
-const RING_BASE_SIZE = 156;
+const CONTAINER_SIZE = 286;
+const BUTTON_SIZE = 164;
+const RING_BASE_SIZE = 164;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 function WaveformBars() {
-  const bar1 = useSharedValue(0.35);
-  const bar2 = useSharedValue(0.65);
+  const bar1 = useSharedValue(0.32);
+  const bar2 = useSharedValue(0.64);
   const bar3 = useSharedValue(1.0);
-  const bar4 = useSharedValue(0.55);
-  const bar5 = useSharedValue(0.4);
+  const bar4 = useSharedValue(0.56);
+  const bar5 = useSharedValue(0.38);
 
   useEffect(() => {
     const animateBar = (
@@ -57,11 +59,11 @@ function WaveformBars() {
       );
     };
 
-    animateBar(bar1, 0.28, 0.9, 340, 0);
+    animateBar(bar1, 0.28, 0.88, 340, 0);
     animateBar(bar2, 0.36, 1.0, 300, 80);
     animateBar(bar3, 0.32, 0.96, 360, 160);
     animateBar(bar4, 0.36, 1.0, 320, 110);
-    animateBar(bar5, 0.28, 0.85, 370, 50);
+    animateBar(bar5, 0.28, 0.82, 370, 50);
 
     return () => {
       cancelAnimation(bar1);
@@ -144,19 +146,21 @@ function ThinkingDots() {
 export function VoiceMicButton({
   state,
   audioLevel = 0,
+  speakLabel,
+  stopLabel,
   onPress,
 }: VoiceMicButtonProps) {
   const pressScale = useSharedValue(1);
   const buttonScale = useSharedValue(1);
   const meterScale = useSharedValue(1);
 
-  // Dual idle breathing rings (Apple-like soft atmospheric glow)
+  // Soft dual ambient breathing halos
   const idleInnerScale = useSharedValue(1);
-  const idleInnerOpacity = useSharedValue(0.34);
-  const idleOuterScale = useSharedValue(1.08);
-  const idleOuterOpacity = useSharedValue(0.16);
+  const idleInnerOpacity = useSharedValue(0.32);
+  const idleOuterScale = useSharedValue(1.1);
+  const idleOuterOpacity = useSharedValue(0.14);
 
-  // Listening expanding pulse rings
+  // Listening concentric pulse rings
   const pulse1Scale = useSharedValue(1);
   const pulse1Opacity = useSharedValue(0);
   const pulse2Scale = useSharedValue(1);
@@ -172,12 +176,12 @@ export function VoiceMicButton({
 
   useEffect(() => {
     if (state === 'listening') {
-      meterScale.value = withSpring(1.08 + audioLevel * 0.56, {
+      meterScale.value = withSpring(1.08 + audioLevel * 0.5, {
         damping: 14,
         stiffness: 220,
       });
     } else {
-      meterScale.value = withTiming(1, { duration: 180 });
+      meterScale.value = withTiming(1, { duration: 200 });
     }
   }, [audioLevel, meterScale, state]);
 
@@ -203,44 +207,44 @@ export function VoiceMicButton({
       spinnerOpacity.value = withTiming(0, { duration: 220 });
       speakHaloOpacity.value = withTiming(0, { duration: 220 });
 
-      idleInnerScale.value = 1;
+      idleInnerScale.value = 1.02;
       idleInnerOpacity.value = 0.28;
       idleInnerScale.value = withRepeat(
         withSequence(
-          withTiming(1.22, { duration: 2200, easing: Easing.inOut(Easing.ease) }),
-          withTiming(1.0, { duration: 2200, easing: Easing.inOut(Easing.ease) })
+          withTiming(1.18, { duration: 2300, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1.02, { duration: 2300, easing: Easing.inOut(Easing.ease) })
         ),
         -1,
         false
       );
       idleInnerOpacity.value = withRepeat(
         withSequence(
-          withTiming(0.46, { duration: 2200, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0.18, { duration: 2200, easing: Easing.inOut(Easing.ease) })
+          withTiming(0.44, { duration: 2300, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.18, { duration: 2300, easing: Easing.inOut(Easing.ease) })
         ),
         -1,
         false
       );
 
       idleOuterScale.value = 1.12;
-      idleOuterOpacity.value = 0.14;
+      idleOuterOpacity.value = 0.12;
       idleOuterScale.value = withDelay(
-        600,
+        650,
         withRepeat(
           withSequence(
-            withTiming(1.42, { duration: 2600, easing: Easing.inOut(Easing.ease) }),
-            withTiming(1.12, { duration: 2600, easing: Easing.inOut(Easing.ease) })
+            withTiming(1.38, { duration: 2700, easing: Easing.inOut(Easing.ease) }),
+            withTiming(1.12, { duration: 2700, easing: Easing.inOut(Easing.ease) })
           ),
           -1,
           false
         )
       );
       idleOuterOpacity.value = withDelay(
-        600,
+        650,
         withRepeat(
           withSequence(
-            withTiming(0.24, { duration: 2600, easing: Easing.inOut(Easing.ease) }),
-            withTiming(0.06, { duration: 2600, easing: Easing.inOut(Easing.ease) })
+            withTiming(0.22, { duration: 2700, easing: Easing.inOut(Easing.ease) }),
+            withTiming(0.06, { duration: 2700, easing: Easing.inOut(Easing.ease) })
           ),
           -1,
           false
@@ -251,12 +255,12 @@ export function VoiceMicButton({
       idleOuterOpacity.value = withTiming(0, { duration: 180 });
       spinnerOpacity.value = withTiming(0, { duration: 180 });
       speakHaloOpacity.value = withTiming(0, { duration: 180 });
-      buttonScale.value = withSpring(1.04, { damping: 12, stiffness: 200 });
+      buttonScale.value = withSpring(1.03, { damping: 12, stiffness: 200 });
 
       pulse1Scale.value = 1;
       pulse1Opacity.value = 0.48;
       pulse1Scale.value = withRepeat(
-        withTiming(1.78, { duration: 1700, easing: Easing.out(Easing.cubic) }),
+        withTiming(1.70, { duration: 1700, easing: Easing.out(Easing.cubic) }),
         -1,
         false
       );
@@ -271,7 +275,7 @@ export function VoiceMicButton({
       pulse2Scale.value = withDelay(
         850,
         withRepeat(
-          withTiming(1.78, { duration: 1700, easing: Easing.out(Easing.cubic) }),
+          withTiming(1.70, { duration: 1700, easing: Easing.out(Easing.cubic) }),
           -1,
           false
         )
@@ -280,7 +284,7 @@ export function VoiceMicButton({
         850,
         withRepeat(
           withSequence(
-            withTiming(0.42, { duration: 1 }),
+            withTiming(0.40, { duration: 1 }),
             withTiming(0, { duration: 1699, easing: Easing.out(Easing.cubic) })
           ),
           -1,
@@ -311,26 +315,26 @@ export function VoiceMicButton({
 
       buttonScale.value = withRepeat(
         withSequence(
-          withTiming(1.06, { duration: 400, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0.98, { duration: 400, easing: Easing.inOut(Easing.ease) })
+          withTiming(1.045, { duration: 420, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.985, { duration: 420, easing: Easing.inOut(Easing.ease) })
         ),
         -1,
         false
       );
-      speakHaloScale.value = 1.06;
+      speakHaloScale.value = 1.05;
       speakHaloOpacity.value = 0.28;
       speakHaloScale.value = withRepeat(
         withSequence(
-          withTiming(1.3, { duration: 400, easing: Easing.inOut(Easing.ease) }),
-          withTiming(1.08, { duration: 400, easing: Easing.inOut(Easing.ease) })
+          withTiming(1.26, { duration: 420, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1.06, { duration: 420, easing: Easing.inOut(Easing.ease) })
         ),
         -1,
         false
       );
       speakHaloOpacity.value = withRepeat(
         withSequence(
-          withTiming(0.48, { duration: 400, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0.18, { duration: 400, easing: Easing.inOut(Easing.ease) })
+          withTiming(0.46, { duration: 420, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.16, { duration: 420, easing: Easing.inOut(Easing.ease) })
         ),
         -1,
         false
@@ -364,7 +368,7 @@ export function VoiceMicButton({
   }));
 
   const meterHaloStyle = useAnimatedStyle(() => ({
-    opacity: state === 'listening' ? 0.36 : 0,
+    opacity: state === 'listening' ? 0.30 : 0,
     transform: [{ scale: meterScale.value }],
   }));
 
@@ -393,7 +397,7 @@ export function VoiceMicButton({
   }));
 
   const handlePressIn = () => {
-    pressScale.value = withSpring(0.91, { damping: 14, stiffness: 320 });
+    pressScale.value = withSpring(0.92, { damping: 14, stiffness: 320 });
   };
 
   const handlePressOut = () => {
@@ -409,14 +413,19 @@ export function VoiceMicButton({
     onPress();
   };
 
-  const accessibilityLabel =
-    state === 'idle'
-      ? 'Tap to speak to Saathi'
-      : state === 'listening'
-        ? 'Listening. Tap to stop recording'
-        : state === 'thinking'
-          ? 'Saving recorded audio'
-          : 'Playing back your voice. Tap to stop';
+  const gradientColors: [string, string, string] =
+    state === 'listening'
+      ? ['#DC6654', '#BD4237', '#9B2F26']
+      : state === 'speaking'
+        ? ['#3A9B70', '#247A53', '#1B5C3F']
+        : ['#E69E84', '#C86D51', '#A84E35'];
+
+  const shadowColor =
+    state === 'listening'
+      ? '#BD4237'
+      : state === 'speaking'
+        ? '#247A53'
+        : '#C86D51';
 
   return (
     <View style={styles.stage}>
@@ -428,34 +437,38 @@ export function VoiceMicButton({
       <Animated.View style={[styles.ring, styles.speakHalo, speakHaloStyle]} />
       <Animated.View style={[styles.spinnerRing, spinnerStyle]} />
 
+      {/* Outer refined hairline cradle */}
+      <View style={styles.outerCradle} />
+
       <AnimatedPressable
         accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
+        accessibilityLabel={state === 'idle' ? speakLabel : stopLabel}
         onPress={handlePress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
-        style={[styles.orbShadow, buttonAnimatedStyle]}
+        style={[
+          styles.orbShadow,
+          { shadowColor },
+          buttonAnimatedStyle,
+        ]}
       >
         <LinearGradient
-          colors={
-            state === 'listening'
-              ? ['#C86D51', '#A64F36', '#8E3E28']
-              : ['#E29478', '#C86D51', '#AE543B']
-          }
-          start={{ x: 0.2, y: 0.08 }}
-          end={{ x: 0.85, y: 0.92 }}
+          colors={gradientColors}
+          start={{ x: 0.22, y: 0.06 }}
+          end={{ x: 0.82, y: 0.94 }}
           style={styles.micButton}
         >
           <View style={styles.glassHighlight} />
+          <View style={styles.innerRim} />
 
           {state === 'speaking' ? (
             <WaveformBars />
           ) : state === 'thinking' ? (
             <ThinkingDots />
           ) : state === 'listening' ? (
-            <Feather name="square" size={38} color={colors.white} />
+            <View style={styles.stopSquare} />
           ) : (
-            <Feather name="mic" size={54} color={colors.white} />
+            <Feather name="mic" size={58} color={colors.white} />
           )}
         </LinearGradient>
       </AnimatedPressable>
@@ -476,31 +489,40 @@ const styles = StyleSheet.create({
     height: RING_BASE_SIZE,
     borderRadius: RING_BASE_SIZE / 2,
   },
+  outerCradle: {
+    position: 'absolute',
+    width: BUTTON_SIZE + 22,
+    height: BUTTON_SIZE + 22,
+    borderRadius: (BUTTON_SIZE + 22) / 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.52)',
+    borderWidth: 1,
+    borderColor: 'rgba(20, 20, 20, 0.05)',
+  },
   idleOuterRing: {
     backgroundColor: colors.accentHaloSoft,
   },
   idleInnerRing: {
     backgroundColor: colors.accentHalo,
-    borderWidth: 1.5,
-    borderColor: 'rgba(200, 109, 81, 0.35)',
+    borderWidth: 1,
+    borderColor: 'rgba(200, 109, 81, 0.28)',
   },
   meterHalo: {
-    backgroundColor: colors.accent,
+    backgroundColor: '#C84B3E',
   },
   pulseRing: {
-    borderWidth: 2.5,
-    borderColor: colors.accent,
-    backgroundColor: colors.accentHaloSoft,
+    borderWidth: 2,
+    borderColor: '#BD4237',
+    backgroundColor: 'rgba(189, 66, 55, 0.11)',
   },
   speakHalo: {
-    backgroundColor: colors.accentHalo,
+    backgroundColor: 'rgba(36, 122, 83, 0.24)',
   },
   spinnerRing: {
     position: 'absolute',
     width: BUTTON_SIZE + 34,
     height: BUTTON_SIZE + 34,
     borderRadius: (BUTTON_SIZE + 34) / 2,
-    borderWidth: 4,
+    borderWidth: 3.5,
     borderTopColor: colors.accent,
     borderRightColor: colors.accentSoft,
     borderBottomColor: 'rgba(200, 109, 81, 0.08)',
@@ -508,7 +530,10 @@ const styles = StyleSheet.create({
   },
   orbShadow: {
     borderRadius: BUTTON_SIZE / 2,
-    ...shadows.mic,
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.32,
+    shadowRadius: 30,
+    elevation: 12,
   },
   micButton: {
     width: BUTTON_SIZE,
@@ -518,23 +543,39 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    borderColor: 'rgba(255, 255, 255, 0.42)',
   },
   glassHighlight: {
     position: 'absolute',
-    top: -18,
-    left: 18,
-    right: 18,
-    height: 68,
-    borderRadius: 48,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    top: -22,
+    left: 20,
+    right: 20,
+    height: 78,
+    borderRadius: 52,
+    backgroundColor: 'rgba(255, 255, 255, 0.19)',
+  },
+  innerRim: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    right: 8,
+    bottom: 8,
+    borderRadius: (BUTTON_SIZE - 16) / 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  stopSquare: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: colors.white,
   },
   waveformRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    height: 52,
+    height: 54,
   },
   waveBar: {
     width: 7,
@@ -548,7 +589,7 @@ const styles = StyleSheet.create({
     height: 42,
   },
   waveBarCenter: {
-    height: 52,
+    height: 54,
   },
   dotsRow: {
     flexDirection: 'row',

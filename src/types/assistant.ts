@@ -58,6 +58,17 @@ export type ActivityCardData =
     }
   | {
       id: string;
+      kind: 'shared';
+      itemKind: 'image' | 'pdf' | 'file' | 'text';
+      uri?: string;
+      text?: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes?: number;
+      extraCount?: number;
+    }
+  | {
+      id: string;
       kind: 'notice';
       title: string;
       message: string;

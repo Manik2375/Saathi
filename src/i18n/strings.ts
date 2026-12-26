@@ -39,11 +39,13 @@ export interface AppStrings {
   };
   home: {
     statusIdle: string;
-    statusListening: (duration: string) => string;
+    statusListening: string;
     statusSaving: string;
     statusPlaying: string;
-    hintIdle: string;
-    hintListening: string;
+    micOnBadge: (duration: string) => string;
+    playingBadge: string;
+    speakButtonLabel: string;
+    stopButtonLabel: string;
     checkBills: string;
     readPhoto: string;
     notices: {
@@ -93,6 +95,10 @@ export interface AppStrings {
     pickAnotherPhoto: string;
     openCallConfirm: string;
     openWhatsappConfirm: string;
+    sharedFileBadge: string;
+    sharedTextBadge: string;
+    sharedReadyBody: string;
+    sharedMoreFiles: (count: number) => string;
   };
   photoSheet: {
     title: string;
@@ -159,12 +165,14 @@ const en: AppStrings = {
     },
   },
   home: {
-    statusIdle: 'Tap and speak',
-    statusListening: (d) => `Listening... ${d}`,
-    statusSaving: 'Saving audio...',
-    statusPlaying: 'Playing your voice...',
-    hintIdle: 'Tap the orb to record from your microphone',
-    hintListening: 'Tap again when you finish speaking',
+    statusIdle: 'Tap to Speak',
+    statusListening: 'Listening...',
+    statusSaving: 'Saving...',
+    statusPlaying: 'Playing your voice',
+    micOnBadge: (d) => `MIC ON · ${d}`,
+    playingBadge: 'PLAYING',
+    speakButtonLabel: 'SPEAK',
+    stopButtonLabel: 'STOP',
     checkBills: 'Check bills',
     readPhoto: 'Read photo',
     notices: {
@@ -217,6 +225,10 @@ const en: AppStrings = {
     pickAnotherPhoto: 'Pick another photo',
     openCallConfirm: 'Open call confirmation',
     openWhatsappConfirm: 'Open WhatsApp confirmation',
+    sharedFileBadge: 'Shared to Saathi',
+    sharedTextBadge: 'Shared text',
+    sharedReadyBody: 'Saved locally on your phone and ready to send to the server later.',
+    sharedMoreFiles: (n) => `+${n} more file(s) received`,
   },
   photoSheet: {
     title: 'Read a photo',
@@ -283,12 +295,14 @@ const hi: AppStrings = {
     },
   },
   home: {
-    statusIdle: 'टैप करें और बोलें',
-    statusListening: (d) => `सुन रहा हूँ... ${d}`,
-    statusSaving: 'आवाज़ सहेज रहा हूँ...',
-    statusPlaying: 'आपकी आवाज़ चल रही है...',
-    hintIdle: 'माइक्रोफ़ोन से रिकॉर्ड करने के लिए बटन दबाएँ',
-    hintListening: 'बोलने के बाद फिर से टैप करें',
+    statusIdle: 'बोलने के लिए दबाएँ',
+    statusListening: 'सुन रहा हूँ...',
+    statusSaving: 'सहेज रहा हूँ...',
+    statusPlaying: 'आपकी आवाज़ चल रही है',
+    micOnBadge: (d) => `माइक चालू · ${d}`,
+    playingBadge: 'चल रहा है',
+    speakButtonLabel: 'बोलें',
+    stopButtonLabel: 'रोकें',
     checkBills: 'बिल देखें',
     readPhoto: 'फ़ोटो पढ़ें',
     notices: {
@@ -340,6 +354,10 @@ const hi: AppStrings = {
     pickAnotherPhoto: 'दूसरी फ़ोटो चुनें',
     openCallConfirm: 'कॉल पुष्टि खोलें',
     openWhatsappConfirm: 'व्हाट्सएप पुष्टि खोलें',
+    sharedFileBadge: 'साथी में साझा किया गया',
+    sharedTextBadge: 'साझा किया गया संदेश',
+    sharedReadyBody: 'फ़ोन में सुरक्षित सहेजा गया है, बाद में सर्वर पर भेजने के लिए तैयार।',
+    sharedMoreFiles: (n) => `+${n} और फ़ाइलें मिलीं`,
   },
   photoSheet: {
     title: 'फ़ोटो पढ़ें',
@@ -406,12 +424,14 @@ const ta: AppStrings = {
     },
   },
   home: {
-    statusIdle: 'தட்டிப் பேசுங்கள்',
-    statusListening: (d) => `கேட்கிறேன்... ${d}`,
-    statusSaving: 'குரலைச் சேமிக்கிறேன்...',
-    statusPlaying: 'உங்கள் குரல் ஒலிக்கிறது...',
-    hintIdle: 'மைக்ரோஃபோனில் பதிவு செய்ய பட்டனைத் தட்டவும்',
-    hintListening: 'பேசி முடித்ததும் மீண்டும் தட்டவும்',
+    statusIdle: 'பேசத் தட்டவும்',
+    statusListening: 'கேட்கிறேன்...',
+    statusSaving: 'சேமிக்கிறேன்...',
+    statusPlaying: 'உங்கள் குரல் ஒலிக்கிறது',
+    micOnBadge: (d) => `மைக் ஆன் · ${d}`,
+    playingBadge: 'ஒலிக்கிறது',
+    speakButtonLabel: 'பேசவும்',
+    stopButtonLabel: 'நிறுத்து',
     checkBills: 'பில் பார்',
     readPhoto: 'படம் படி',
     notices: {
@@ -462,6 +482,10 @@ const ta: AppStrings = {
     pickAnotherPhoto: 'வேறு படம் தேர்வுசெய்க',
     openCallConfirm: 'அழைப்பு உறுதிப்படுத்தலைத் திற',
     openWhatsappConfirm: 'WhatsApp உறுதிப்படுத்தலைத் திற',
+    sharedFileBadge: 'சாத்தியில் பகிரப்பட்டது',
+    sharedTextBadge: 'பகிரப்பட்ட உரை',
+    sharedReadyBody: 'உங்கள் போனில் சேமிக்கப்பட்டுள்ளது, பின்னர் சர்வருக்கு அனுப்பத் தயாராக உள்ளது.',
+    sharedMoreFiles: (n) => `மேலும் ${n} கோப்புகள் கிடைத்தன`,
   },
   photoSheet: {
     title: 'படத்தைப் படிக்கவும்',
@@ -528,12 +552,14 @@ const te: AppStrings = {
     },
   },
   home: {
-    statusIdle: 'నొక్కి మాట్లాడండి',
-    statusListening: (d) => `వింటున్నాను... ${d}`,
-    statusSaving: 'ఆడియో సేవ్ అవుతోంది...',
-    statusPlaying: 'మీ గొంతు వినిపిస్తోంది...',
-    hintIdle: 'మైక్రోఫోన్‌లో రికార్డ్ చేయడానికి బటన్ నొక్కండి',
-    hintListening: 'మాట్లాడిన తర్వాత మళ్ళీ నొక్కండి',
+    statusIdle: 'మాట్లాడటానికి నొక్కండి',
+    statusListening: 'వింటున్నాను...',
+    statusSaving: 'సేవ్ అవుతోంది...',
+    statusPlaying: 'మీ గొంతు వినిపిస్తోంది',
+    micOnBadge: (d) => `మైక్ ఆన్ · ${d}`,
+    playingBadge: 'ప్లే అవుతోంది',
+    speakButtonLabel: 'మాట్లాడండి',
+    stopButtonLabel: 'ఆపండి',
     checkBills: 'బిల్లులు',
     readPhoto: 'ఫోటో చదువు',
     notices: {
@@ -584,6 +610,10 @@ const te: AppStrings = {
     pickAnotherPhoto: 'మరో ఫోటో ఎంచుకోండి',
     openCallConfirm: 'కాల్ నిర్ధారణ తెరువు',
     openWhatsappConfirm: 'WhatsApp నిర్ధారణ తెరువు',
+    sharedFileBadge: 'సాథికి షేర్ చేయబడింది',
+    sharedTextBadge: 'షేర్ చేసిన టెక్స్ట్',
+    sharedReadyBody: 'ఫోన్‌లో సేవ్ అయింది, తర్వాత సర్వర్‌కు పంపడానికి సిద్ధంగా ఉంది.',
+    sharedMoreFiles: (n) => `మరో ${n} ఫైల్స్ వచ్చాయి`,
   },
   photoSheet: {
     title: 'ఫోటో చదవండి',
@@ -650,12 +680,14 @@ const mr: AppStrings = {
     },
   },
   home: {
-    statusIdle: 'टॅप करा आणि बोला',
-    statusListening: (d) => `ऐकत आहे... ${d}`,
-    statusSaving: 'आवाज जतन होत आहे...',
-    statusPlaying: 'तुमचा आवाज सुरू आहे...',
-    hintIdle: 'मायक्रोफोनवरून रेकॉर्ड करण्यासाठी बटण दाबा',
-    hintListening: 'बोलून झाल्यावर पुन्हा टॅप करा',
+    statusIdle: 'बोलण्यासाठी दाबा',
+    statusListening: 'ऐकत आहे...',
+    statusSaving: 'जतन होत आहे...',
+    statusPlaying: 'तुमचा आवाज सुरू आहे',
+    micOnBadge: (d) => `माइक चालू · ${d}`,
+    playingBadge: 'सुरू आहे',
+    speakButtonLabel: 'बोला',
+    stopButtonLabel: 'थांबवा',
     checkBills: 'बिले पहा',
     readPhoto: 'फोटो वाचा',
     notices: {
@@ -706,6 +738,10 @@ const mr: AppStrings = {
     pickAnotherPhoto: 'दुसरा फोटो निवडा',
     openCallConfirm: 'कॉल पुष्टी उघडा',
     openWhatsappConfirm: 'WhatsApp पुष्टी उघडा',
+    sharedFileBadge: 'साथीमध्ये शेअर केले',
+    sharedTextBadge: 'शेअर केलेला मजकूर',
+    sharedReadyBody: 'फोनमध्ये जतन केले आहे, नंतर सर्व्हरवर पाठवण्यासाठी तयार.',
+    sharedMoreFiles: (n) => `+${n} आणखी फाइल्स मिळाल्या`,
   },
   photoSheet: {
     title: 'फोटो वाचा',
@@ -772,12 +808,14 @@ const bn: AppStrings = {
     },
   },
   home: {
-    statusIdle: 'ট্যাপ করে বলুন',
-    statusListening: (d) => `শুনছি... ${d}`,
-    statusSaving: 'অডিও সংরক্ষণ হচ্ছে...',
-    statusPlaying: 'আপনার কণ্ঠ চলছে...',
-    hintIdle: 'মাইক্রোফোন থেকে রেকর্ড করতে বোতাম ট্যাপ করুন',
-    hintListening: 'বলা শেষ হলে আবার ট্যাপ করুন',
+    statusIdle: 'কথা বলতে ট্যাপ করুন',
+    statusListening: 'শুনছি...',
+    statusSaving: 'সংরক্ষণ হচ্ছে...',
+    statusPlaying: 'আপনার কণ্ঠ চলছে',
+    micOnBadge: (d) => `মাইক চালু · ${d}`,
+    playingBadge: 'চলছে',
+    speakButtonLabel: 'বলুন',
+    stopButtonLabel: 'থামান',
     checkBills: 'বিল দেখুন',
     readPhoto: 'ছবি পড়ুন',
     notices: {
@@ -828,6 +866,10 @@ const bn: AppStrings = {
     pickAnotherPhoto: 'অন্য ছবি বাছুন',
     openCallConfirm: 'কল নিশ্চিতকরণ খুলুন',
     openWhatsappConfirm: 'WhatsApp নিশ্চিতকরণ খুলুন',
+    sharedFileBadge: 'সাথীতে শেয়ার হয়েছে',
+    sharedTextBadge: 'শেয়ার করা লেখা',
+    sharedReadyBody: 'ফোনে সংরক্ষিত হয়েছে, পরে সার্ভারে পাঠানোর জন্য প্রস্তুত।',
+    sharedMoreFiles: (n) => `আরও ${n}টি ফাইল পাওয়া গেছে`,
   },
   photoSheet: {
     title: 'ছবি পড়ুন',
@@ -894,12 +936,14 @@ const kn: AppStrings = {
     },
   },
   home: {
-    statusIdle: 'ಟ್ಯಾಪ್ ಮಾಡಿ ಮಾತನಾಡಿ',
-    statusListening: (d) => `ಕೇಳುತ್ತಿದ್ದೇನೆ... ${d}`,
-    statusSaving: 'ಆಡಿಯೋ ಉಳಿಸುತ್ತಿದೆ...',
-    statusPlaying: 'ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸುತ್ತಿದೆ...',
-    hintIdle: 'ಮೈಕ್ರೋಫೋನ್‌ನಿಂದ ರೆಕಾರ್ಡ್ ಮಾಡಲು ಬಟನ್ ಒತ್ತಿ',
-    hintListening: 'ಮಾತನಾಡಿದ ಮೇಲೆ ಮತ್ತೆ ಟ್ಯಾಪ್ ಮಾಡಿ',
+    statusIdle: 'ಮಾತನಾಡಲು ಒತ್ತಿ',
+    statusListening: 'ಕೇಳುತ್ತಿದ್ದೇನೆ...',
+    statusSaving: 'ಉಳಿಸುತ್ತಿದೆ...',
+    statusPlaying: 'ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸುತ್ತಿದೆ',
+    micOnBadge: (d) => `ಮೈಕ್ ಆನ್ · ${d}`,
+    playingBadge: 'ಕೇಳುತ್ತಿದೆ',
+    speakButtonLabel: 'ಮಾತನಾಡಿ',
+    stopButtonLabel: 'ನಿಲ್ಲಿಸಿ',
     checkBills: 'ಬಿಲ್‌ಗಳು',
     readPhoto: 'ಫೋಟೋ ಓದಿ',
     notices: {
@@ -950,6 +994,10 @@ const kn: AppStrings = {
     pickAnotherPhoto: 'ಬೇರೆ ಫೋಟೋ ಆಯ್ಕೆಮಾಡಿ',
     openCallConfirm: 'ಕರೆ ದೃಢೀಕರಣ ತೆರೆಯಿರಿ',
     openWhatsappConfirm: 'WhatsApp ದೃಢೀಕರಣ ತೆರೆಯಿರಿ',
+    sharedFileBadge: 'ಸಾಥಿಗೆ ಹಂಚಿಕೊಳ್ಳಲಾಗಿದೆ',
+    sharedTextBadge: 'ಹಂಚಿಕೊಂಡ ಪಠ್ಯ',
+    sharedReadyBody: 'ಫೋನ್‌ನಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ, ನಂತರ ಸರ್ವರ್‌ಗೆ ಕಳುಹಿಸಲು ಸಿದ್ಧವಾಗಿದೆ.',
+    sharedMoreFiles: (n) => `ಇನ್ನೂ ${n} ಫೈಲ್‌ಗಳು ಬಂದಿವೆ`,
   },
   photoSheet: {
     title: 'ಫೋಟೋ ಓದಿ',

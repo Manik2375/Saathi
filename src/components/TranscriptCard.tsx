@@ -30,6 +30,13 @@ export function TranscriptCard({
     return null;
   }
 
+  const formatBytes = (bytes?: number) => {
+    if (!bytes || bytes <= 0) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
   return (
     <Animated.View
       key={card.id}
@@ -132,6 +139,74 @@ export function TranscriptCard({
               <Text style={styles.actionButtonText}>{strings.pickAnotherPhoto}</Text>
             </Pressable>
           ) : null}
+        </>
+      ) : card.kind === 'shared' ? (
+        <>
+          <View style={styles.headerRow}>
+            <View style={styles.dot} />
+            <Text style={styles.label}>
+              {card.itemKind === 'text' ? strings.sharedTextBadge : strings.sharedFileBadge}
+            </Text>
+            {onDismiss ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss shared file"
+                onPress={onDismiss}
+                hitSlop={12}
+                style={styles.closeBtn}
+              >
+                <Feather name="x" size={18} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {card.itemKind === 'image' && card.uri ? (
+            <View style={styles.photoPreviewWrap}>
+              <Image
+                source={{ uri: card.uri }}
+                style={styles.photoPreview}
+                resizeMode="cover"
+              />
+            </View>
+          ) : card.itemKind === 'text' && card.text ? (
+            <View style={styles.sharedTextBox}>
+              <Text style={styles.sharedQuote}>{card.text}</Text>
+            </View>
+          ) : (
+            <View style={styles.fileBadgeRow}>
+              <View style={styles.fileIconCircle}>
+                <Feather
+                  name={card.itemKind === 'pdf' ? 'file-text' : 'paperclip'}
+                  size={26}
+                  color={colors.accent}
+                />
+              </View>
+              <View style={styles.fileTextWrap}>
+                <Text style={styles.fileName} numberOfLines={2}>
+                  {card.fileName}
+                </Text>
+                <Text style={styles.metaText}>
+                  {card.mimeType}
+                  {card.sizeBytes ? ` · ${formatBytes(card.sizeBytes)}` : ''}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {card.itemKind === 'image' ? (
+            <Text style={styles.metaText}>
+              {card.fileName}
+              {card.sizeBytes ? ` · ${formatBytes(card.sizeBytes)}` : ''}
+            </Text>
+          ) : null}
+
+          {card.extraCount && card.extraCount > 0 ? (
+            <Text style={styles.extraFilesText}>
+              {strings.sharedMoreFiles(card.extraCount)}
+            </Text>
+          ) : null}
+
+          <Text style={styles.bodyText}>{strings.sharedReadyBody}</Text>
         </>
       ) : (
         <>
@@ -238,6 +313,54 @@ const styles = StyleSheet.create({
     ...typography.label,
     fontSize: 15,
     color: colors.textMuted,
+    marginBottom: spacing.xs,
+  },
+  sharedTextBox: {
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  sharedQuote: {
+    ...typography.body,
+    color: colors.textPrimary,
+  },
+  fileBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  fileIconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fileTextWrap: {
+    flex: 1,
+  },
+  fileName: {
+    ...typography.bodyMedium,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  extraFilesText: {
+    ...typography.label,
+    fontWeight: '600',
+    color: colors.accentDeep,
     marginBottom: spacing.xs,
   },
   bodyText: {

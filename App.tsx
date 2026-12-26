@@ -4,6 +4,10 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ScreenTransition } from './src/components/ScreenTransition';
+import {
+  addSharedItemsListener,
+  getPendingSharedItemsAsync,
+} from './modules/saathi-share';
 import { DevInspectorScreen } from './src/screens/DevInspectorScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LanguageScreen } from './src/screens/LanguageScreen';
@@ -40,17 +44,18 @@ export default function App() {
     let active = true;
 
     async function hydrate() {
-      const [savedLang, savedPerms, onboardingDone] = await Promise.all([
+      const [savedLang, savedPerms, onboardingDone, pendingShares] = await Promise.all([
         loadSavedLanguage(),
         loadSavedPermissions(),
         loadOnboardingDone(),
+        getPendingSharedItemsAsync(),
       ]);
 
       if (!active) return;
 
       setSelectedLanguage(savedLang);
       setPermissions(savedPerms);
-      if (onboardingDone && savedLang) {
+      if (pendingShares.length > 0 || (onboardingDone && savedLang)) {
         setScreen('home');
       }
       setHydrated(true);
@@ -59,8 +64,16 @@ export default function App() {
 
     void hydrate();
 
+    const shareSubscription = addSharedItemsListener(() => {
+      if (active) {
+        setReturnToHome(false);
+        setScreen('home');
+      }
+    });
+
     return () => {
       active = false;
+      shareSubscription?.remove();
     };
   }, []);
 

@@ -34,6 +34,12 @@ import {
   readSmsInboxAsync,
   requestSmsPermissionAsync,
 } from '../../modules/saathi-sms';
+import {
+  addSharedItemsListener,
+  clearPendingSharedItemsAsync,
+  getPendingSharedItemsAsync,
+  type SharedItem,
+} from '../../modules/saathi-share';
 import { ConfirmActionSheet } from '../components/ConfirmActionSheet';
 import { PhotoPickerSheet } from '../components/PhotoPickerSheet';
 import { PillButton } from '../components/PillButton';
@@ -110,6 +116,44 @@ export function HomeScreen({
       }
     };
   }, [recorder]);
+
+  const showSharedItems = useCallback((items: SharedItem[]) => {
+    const first = items[0];
+    if (!first) return;
+    setActivityCard({
+      id: `shared-${first.receivedAt}-${Date.now()}`,
+      kind: 'shared',
+      itemKind: first.kind,
+      uri: first.uri,
+      text: first.text,
+      fileName: first.fileName,
+      mimeType: first.mimeType,
+      sizeBytes: first.sizeBytes,
+      extraCount: items.length > 1 ? items.length - 1 : 0,
+    });
+    void clearPendingSharedItemsAsync();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    void getPendingSharedItemsAsync().then((items) => {
+      if (active && items.length > 0) {
+        showSharedItems(items);
+      }
+    });
+
+    const subscription = addSharedItemsListener((items) => {
+      if (active) {
+        showSharedItems(items);
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription?.remove();
+    };
+  }, [showSharedItems]);
 
   const isListening = recorderState.isRecording;
   const isPlayingBack = playerStatus.playing;
@@ -375,7 +419,7 @@ export function HomeScreen({
   const statusText = isPlayingBack
     ? strings.home.statusPlaying
     : assistantState === 'listening'
-      ? strings.home.statusListening(formatDuration(recorderState.durationMillis))
+      ? strings.home.statusListening
       : assistantState === 'thinking'
         ? strings.home.statusSaving
         : strings.home.statusIdle;
@@ -482,7 +526,7 @@ export function HomeScreen({
         </Animated.View>
       ) : null}
 
-      {/* Center Apple-style voice stage */}
+      {/* Center simple elderly-friendly voice stage */}
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.centerContent}
@@ -490,23 +534,50 @@ export function HomeScreen({
         bounces={false}
       >
         <View style={styles.stageWrap}>
+          {/* Live ON/OFF badge slot — zero layout jump */}
+          <View style={styles.badgeSlot}>
+            {isListening ? (
+              <Animated.View
+                entering={FadeIn.duration(180)}
+                exiting={FadeOut.duration(150)}
+                style={[styles.liveBadge, styles.liveBadgeRecording]}
+              >
+                <View style={styles.liveDotWhite} />
+                <Text style={styles.liveBadgeText}>
+                  {strings.home.micOnBadge(formatDuration(recorderState.durationMillis))}
+                </Text>
+              </Animated.View>
+            ) : isPlayingBack ? (
+              <Animated.View
+                entering={FadeIn.duration(180)}
+                exiting={FadeOut.duration(150)}
+                style={[styles.liveBadge, styles.liveBadgePlaying]}
+              >
+                <View style={styles.liveDotWhite} />
+                <Text style={styles.liveBadgeText}>{strings.home.playingBadge}</Text>
+              </Animated.View>
+            ) : null}
+          </View>
+
           <VoiceMicButton
             state={assistantState}
             audioLevel={audioLevel}
+            speakLabel={strings.home.speakButtonLabel}
+            stopLabel={strings.home.stopButtonLabel}
             onPress={() => {
               void handleMicPress();
             }}
           />
 
-          <Text style={styles.statusText}>{statusText}</Text>
-
-          {assistantState === 'idle' && !activityCard ? (
-            <Text style={styles.hintText}>{strings.home.hintIdle}</Text>
-          ) : null}
-
-          {isListening ? (
-            <Text style={styles.hintText}>{strings.home.hintListening}</Text>
-          ) : null}
+          <Text
+            style={[
+              styles.statusText,
+              isListening && styles.statusTextRecording,
+              isPlayingBack && styles.statusTextPlaying,
+            ]}
+          >
+            {statusText}
+          </Text>
         </View>
 
         <View style={styles.cardSlot}>
@@ -739,28 +810,29 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   devPill: {
-    minHeight: touchTarget.minSize,
+    minHeight: touchTarget.minSize - 6,
     borderRadius: radii.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    ...shadows.card,
+    gap: 6,
+    opacity: 0.72,
   },
   devPillActive: {
     backgroundColor: colors.devDark,
     borderColor: colors.devDark,
+    opacity: 1,
   },
   devPillPressed: {
     opacity: 0.88,
     transform: [{ scale: 0.96 }],
   },
   devDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
     backgroundColor: colors.textMuted,
   },
@@ -768,9 +840,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.devAccent,
   },
   devPillText: {
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '600',
-    color: colors.textPrimary,
+    color: colors.textSecondary,
   },
   devPillTextActive: {
     color: colors.white,
@@ -826,19 +898,53 @@ const styles = StyleSheet.create({
   stageWrap: {
     alignItems: 'center',
   },
+  badgeSlot: {
+    minHeight: 46,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: spacing.xs,
+  },
+  liveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: 10,
+    ...shadows.card,
+  },
+  liveBadgeRecording: {
+    backgroundColor: '#BD4237',
+  },
+  liveBadgePlaying: {
+    backgroundColor: colors.success,
+  },
+  liveDotWhite: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.white,
+  },
+  liveBadgeText: {
+    color: colors.white,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
   statusText: {
     ...typography.title,
-    fontSize: 30,
-    lineHeight: 38,
+    fontSize: 32,
+    lineHeight: 40,
     color: colors.textPrimary,
     textAlign: 'center',
     marginTop: spacing.md,
   },
-  hintText: {
-    ...typography.body,
-    color: colors.textMuted,
-    textAlign: 'center',
-    marginTop: spacing.sm,
+  statusTextRecording: {
+    color: '#A6342A',
+  },
+  statusTextPlaying: {
+    color: colors.success,
   },
   cardSlot: {
     width: '100%',
@@ -851,13 +957,13 @@ const styles = StyleSheet.create({
   },
   quickPill: {
     flex: 1,
-    minHeight: touchTarget.pillHeight,
+    minHeight: 68,
     paddingHorizontal: spacing.md,
     ...shadows.card,
   },
   quickPillText: {
-    fontSize: 17,
-    lineHeight: 22,
+    fontSize: 18,
+    lineHeight: 23,
     fontWeight: '600',
   },
   modalOverlay: {
