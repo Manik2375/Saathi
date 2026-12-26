@@ -53,6 +53,7 @@ import {
   PREVIEW_CALL_ACTION,
   PREVIEW_WHATSAPP_ACTION,
 } from '../services/mockAssistant';
+import { sendVoiceToBackend } from '../services/saathiApi';
 import {
   colors,
   radii,
@@ -199,7 +200,6 @@ export function HomeScreen({
 
     if (isListening) {
       setIsSaving(true);
-      const capturedMillis = recorderState.durationMillis;
       try {
         await recorder.stop();
         await setAudioModeAsync({
@@ -208,12 +208,13 @@ export function HomeScreen({
         });
         const uri = recorder.uri ?? recorderState.url;
         if (uri) {
-          setLastClipUri(uri);
+          // send audio to Saaras → Sarvam 105B and show the AI answer
+          const result = await sendVoiceToBackend(uri);
           setActivityCard({
-            id: `rec-${Date.now()}`,
-            kind: 'recording',
-            durationMillis: capturedMillis,
-            uri,
+            id: `answer-${Date.now()}`,
+            kind: 'notice',
+            title: result.transcript,
+            message: result.answer,
           });
         } else {
           setActivityCard({
@@ -223,12 +224,13 @@ export function HomeScreen({
             message: strings.home.notices.recordingStoppedBody,
           });
         }
-      } catch {
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unknown error';
         setActivityCard({
           id: `err-${Date.now()}`,
           kind: 'notice',
           title: strings.home.notices.micIssueTitle,
-          message: strings.home.notices.micIssueBody,
+          message: msg,
         });
       } finally {
         setIsSaving(false);
