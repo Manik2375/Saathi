@@ -11,7 +11,9 @@ interface TranscriptCardProps {
   card: ActivityCardData | null;
   strings: AppStrings['transcript'];
   isPlaying?: boolean;
+  isPlayingReply?: boolean;
   onTogglePlayback?: () => void;
+  onToggleReplyPlayback?: () => void;
   onRetrySend?: () => void;
   onChangePhoto?: () => void;
   onDismiss?: () => void;
@@ -22,7 +24,9 @@ export function TranscriptCard({
   card,
   strings,
   isPlaying = false,
+  isPlayingReply = false,
   onTogglePlayback,
+  onToggleReplyPlayback,
   onRetrySend,
   onChangePhoto,
   onDismiss,
@@ -77,26 +81,49 @@ export function TranscriptCard({
             <Text style={styles.answerText}>{card.answer}</Text>
           </View>
 
-          {onTogglePlayback ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isPlaying ? strings.stopPlayback : strings.playBack}
-              onPress={onTogglePlayback}
-              style={({ pressed }) => [
-                styles.subtleActionButton,
-                pressed && styles.actionButtonPressed,
-              ]}
-            >
-              <Feather
-                name={isPlaying ? 'square' : 'volume-2'}
-                size={18}
-                color={colors.textSecondary}
-              />
-              <Text style={styles.subtleActionText}>
-                {isPlaying ? strings.stopPlayback : strings.playBack}
-              </Text>
-            </Pressable>
-          ) : null}
+          <View style={styles.replyControlsRow}>
+            {card.audioUrl && onToggleReplyPlayback ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isPlayingReply ? strings.stopPlayback : strings.playReply}
+                onPress={onToggleReplyPlayback}
+                style={({ pressed }) => [
+                  styles.replyPlayButton,
+                  pressed && styles.actionButtonPressed,
+                ]}
+              >
+                <Feather
+                  name={isPlayingReply ? 'square' : 'volume-2'}
+                  size={18}
+                  color={colors.accentDeep}
+                />
+                <Text style={styles.replyPlayText}>
+                  {isPlayingReply ? strings.stopPlayback : strings.playReply}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {onTogglePlayback ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isPlaying ? strings.stopPlayback : strings.playBack}
+                onPress={onTogglePlayback}
+                style={({ pressed }) => [
+                  styles.subtleActionButton,
+                  pressed && styles.actionButtonPressed,
+                ]}
+              >
+                <Feather
+                  name={isPlaying ? 'square' : 'play'}
+                  size={16}
+                  color={colors.textSecondary}
+                />
+                <Text style={styles.subtleActionText}>
+                  {isPlaying ? strings.stopPlayback : strings.playBack}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </>
       ) : card.kind === 'recording' ? (
         <>
@@ -396,9 +423,27 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     letterSpacing: -0.2,
   },
-  subtleActionButton: {
+  replyControlsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     marginTop: spacing.lg,
-    alignSelf: 'flex-start',
+  },
+  replyPlayButton: {
+    minHeight: 46,
+    borderRadius: radii.pill,
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  replyPlayText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.accentDeep,
+  },
+  subtleActionButton: {
     minHeight: 46,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceSubtle,

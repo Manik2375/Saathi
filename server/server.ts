@@ -2,18 +2,44 @@ import express from "express"
 import multer from "multer"
 import dotenv from "dotenv"
 import fs from "fs"
+import crypto from "crypto"
 import { transcribeAudio } from "./services/saras.js"
 import { askSarvam } from "./services/sarvam105b.js"
+import { synthesizeSpeech, resolveTtsLanguage } from "./services/tts.js"
 
 dotenv.config()
 
 const app = express()
-const PORT = process.env.PORT || 3000
+const PORT = Number(process.env.PORT || 3000)
 
 const upload = multer({ dest: "uploads/" })
 
 if (!fs.existsSync("uploads")) {
     fs.mkdirSync("uploads")
+}
+
+interface StoredAudio {
+    buffer: Buffer
+    mimeType: string
+    createdAt: number
+}
+
+const audioStore = new Map<string, StoredAudio>()
+const AUDIO_TTL_MS = 5 * 60 * 1000
+const MAX_AUDIO_ITEMS = 40
+
+function pruneAudioStore() {
+    const now = Date.now()
+    for (const [key, item] of audioStore.entries()) {
+        if (now - item.createdAt > AUDIO_TTL_MS) {
+            audioStore.delete(key)
+        }
+    }
+    while (audioStore.size > MAX_AUDIO_ITEMS) {
+        const oldestKey = audioStore.keys().next().value
+        if (!oldestKey) break
+        audioStore.delete(oldestKey)
+    }
 }
 
 app.use(express.json())
@@ -22,6 +48,19 @@ app.get("/health", (_req, res) => {
     res.json({ status: "Saathi backend is running" })
 })
 
+app.get("/api/audio/:id", (req, res) => {
+    pruneAudioStore()
+    const entry = audioStore.get(req.params.id)
+    if (!entry) {
+        res.status(404).json({ error: "Audio clip expired or not found" })
+        return
+    }
+    res.setHeader("Content-Type", entry.mimeType)
+    res.setHeader("Content-Length", String(entry.buffer.length))
+    res.setHeader("Accept-Ranges", "bytes")
+    res.setHeader("Cache-Control", "no-store")
+    res.send(entry.buffer)
+})
 
 app.post("/api/voice", upload.single("audio"), async (req, res) => {
     if (!req.file) {
@@ -30,34 +69,87 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
     }
 
     const audioPath = req.file.path
+    const requestedLang = typeof req.body?.languageCode === "string" ? req.body.languageCode : null
+    const selectedLang = requestedLang ? resolveTtsLanguage(requestedLang) : null
 
     try {
-        console.log("Transcribing audio...", req.file.originalname, req.file.mimetype)
-        const transcript = await transcribeAudio(
+        console.log(
+            "Transcribing audio...",
+            req.file.originalname,
+            req.file.mimetype,
+            "| Selected lang:",
+            selectedLang ?? "unknown"
+        )
+        const stt = await transcribeAudio(
             audioPath,
             req.file.originalname || "audio.m4a",
-            req.file.mimetype || "audio/mp4"
+            req.file.mimetype || "audio/mp4",
+            selectedLang
         )
-        console.log("Transcript:", transcript)
+        const transcript = stt.transcript
+        const targetLang = selectedLang ?? resolveTtsLanguage(stt.languageCode)
+        console.log("Transcript:", transcript, "| Using lang:", targetLang)
 
+        if (!transcript) {
+            res.json({
+                transcript: "",
+                answer: "",
+                audioUrl: null,
+                languageCode: targetLang,
+            })
+            return
+        }
 
-        console.log("Asking Sarvam LLM...")
-        const answer = await askSarvam(transcript)
+        console.log("Asking Sarvam LLM...", targetLang)
+        const answer = await askSarvam(transcript, targetLang)
         console.log("Answer:", answer)
 
-        res.json({ transcript, answer })
+        let audioUrl: string | null = null
+        let ttsModel: string | null = null
+        let speaker: string | null = null
+        let ttsError: string | null = null
 
+        if (answer) {
+            try {
+                console.log("Synthesizing TTS...", targetLang)
+                const speech = await synthesizeSpeech(answer, targetLang)
+                pruneAudioStore()
+                const id = crypto.randomUUID()
+                audioStore.set(id, {
+                    buffer: speech.audioBuffer,
+                    mimeType: speech.mimeType,
+                    createdAt: Date.now(),
+                })
+                audioUrl = `/api/audio/${id}`
+                ttsModel = speech.model
+                speaker = speech.speaker
+                console.log(`TTS ready: ${audioUrl} (${speech.audioBuffer.length} bytes, ${speech.model}, ${speech.speaker})`)
+            } catch (err: any) {
+                console.error("TTS Error:", err?.response?.data || err.message)
+                ttsError = err?.response?.data?.error?.message || err.message || "TTS failed"
+            }
+        }
+
+        res.json({
+            transcript,
+            answer,
+            audioUrl,
+            languageCode: targetLang,
+            ttsModel,
+            speaker,
+            ttsError,
+        })
     } catch (err: any) {
         console.error("Error:", err?.response?.data || err.message)
-        res.status(500).json({ error: "Something went wrong", details: err?.response?.data || err.message })
+        res.status(500).json({
+            error: "Something went wrong",
+            details: err?.response?.data || err.message,
+        })
     } finally {
-
-        fs.unlink(audioPath, () => { })
+        fs.unlink(audioPath, () => {})
     }
 })
 
-const NUMERIC_PORT = Number(PORT)
-
-app.listen(NUMERIC_PORT, "0.0.0.0", () => {
-    console.log(`Saathi server running on http://0.0.0.0:${NUMERIC_PORT}`)
+app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Saathi server running on http://0.0.0.0:${PORT}`)
 })

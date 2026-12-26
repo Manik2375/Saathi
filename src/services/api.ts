@@ -8,6 +8,8 @@ export const DEFAULT_SERVER_URL = 'http://192.168.1.8:3000';
 export interface VoiceApiResponse {
   transcript: string;
   answer: string;
+  audioUrl: string | null;
+  languageCode: string | null;
 }
 
 export function normalizeServerUrl(url: string): string {
@@ -56,7 +58,8 @@ export async function checkServerHealth(serverUrl: string): Promise<boolean> {
 
 export function uploadVoiceAudio(
   audioUri: string,
-  serverUrl: string
+  serverUrl: string,
+  languageCode?: string | null
 ): Promise<VoiceApiResponse> {
   const baseUrl = normalizeServerUrl(serverUrl);
 
@@ -72,6 +75,8 @@ export function uploadVoiceAudio(
       let payload: {
         transcript?: string;
         answer?: string;
+        audioUrl?: string | null;
+        languageCode?: string | null;
         error?: string;
         details?: unknown;
       } | null = null;
@@ -83,9 +88,18 @@ export function uploadVoiceAudio(
       }
 
       if (xhr.status >= 200 && xhr.status < 300) {
+        const rawAudioUrl = typeof payload?.audioUrl === 'string' ? payload.audioUrl : null;
+        const resolvedAudioUrl = rawAudioUrl
+          ? /^https?:\/\//i.test(rawAudioUrl)
+            ? rawAudioUrl
+            : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
+          : null;
+
         resolve({
           transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
           answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
+          audioUrl: resolvedAudioUrl,
+          languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
         });
         return;
       }
@@ -113,6 +127,9 @@ export function uploadVoiceAudio(
       name: 'voice.m4a',
       type: 'audio/mp4',
     } as unknown as Blob);
+    if (languageCode) {
+      formData.append('languageCode', languageCode);
+    }
 
     xhr.send(formData);
   });

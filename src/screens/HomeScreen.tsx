@@ -109,8 +109,11 @@ export function HomeScreen({
 
   const [lastClipUri, setLastClipUri] = useState<string | null>(null);
   const [lastDurationMs, setLastDurationMs] = useState(0);
+  const [replyAudioUrl, setReplyAudioUrl] = useState<string | null>(null);
   const player = useAudioPlayer(lastClipUri);
   const playerStatus = useAudioPlayerStatus(player);
+  const replyPlayer = useAudioPlayer(null);
+  const replyStatus = useAudioPlayerStatus(replyPlayer);
 
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [serverUrlDraft, setServerUrlDraft] = useState(DEFAULT_SERVER_URL);
@@ -182,7 +185,9 @@ export function HomeScreen({
   }, [showSharedItems]);
 
   const isListening = recorderState.isRecording;
-  const isPlayingBack = playerStatus.playing;
+  const isPlayingUserVoice = playerStatus.playing;
+  const isPlayingReply = replyStatus.playing;
+  const isPlayingBack = isPlayingUserVoice || isPlayingReply;
 
   const assistantState: AssistantState = isListening
     ? 'listening'
@@ -192,22 +197,47 @@ export function HomeScreen({
         ? 'speaking'
         : 'idle';
 
+  const playReplyAudio = useCallback(
+    async (url: string) => {
+      try {
+        if (playerStatus.playing) {
+          player.pause();
+        }
+        await setAudioModeAsync({
+          allowsRecording: false,
+          playsInSilentMode: true,
+        });
+        replyPlayer.replace(url);
+        replyPlayer.play();
+      } catch {
+        // Ignore playback errors cleanly; text reply stays visible
+      }
+    },
+    [player, playerStatus.playing, replyPlayer]
+  );
+
   const sendClipToServer = useCallback(
     async (uri: string, durationMillis: number) => {
       setIsSending(true);
       try {
-        const result = await uploadVoiceAudio(uri, serverUrl);
+        const result = await uploadVoiceAudio(uri, serverUrl, languageCode);
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setReplyAudioUrl(result.audioUrl);
         setActivityCard({
           id: `resp-${Date.now()}`,
           kind: 'response',
           transcript: result.transcript,
           answer: result.answer,
+          audioUrl: result.audioUrl,
           durationMillis,
           uri,
         });
+        if (result.audioUrl) {
+          void playReplyAudio(result.audioUrl);
+        }
       } catch (err: unknown) {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        setReplyAudioUrl(null);
         setActivityCard({
           id: `rec-err-${Date.now()}`,
           kind: 'recording',
@@ -219,7 +249,7 @@ export function HomeScreen({
         setIsSending(false);
       }
     },
-    [serverUrl]
+    [languageCode, playReplyAudio, serverUrl]
   );
 
   const handleTestServer = useCallback(async () => {
@@ -240,6 +270,10 @@ export function HomeScreen({
     if (!lastClipUri) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
+    if (replyStatus.playing) {
+      replyPlayer.pause();
+    }
+
     if (playerStatus.playing) {
       player.pause();
       return;
@@ -253,13 +287,59 @@ export function HomeScreen({
       void player.seekTo(0);
     }
     player.play();
-  }, [lastClipUri, player, playerStatus.currentTime, playerStatus.duration, playerStatus.playing]);
+  }, [
+    lastClipUri,
+    player,
+    playerStatus.currentTime,
+    playerStatus.duration,
+    playerStatus.playing,
+    replyPlayer,
+    replyStatus.playing,
+  ]);
+
+  const handleToggleReplyPlayback = useCallback(() => {
+    if (!replyAudioUrl) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+    if (playerStatus.playing) {
+      player.pause();
+    }
+
+    if (replyStatus.playing) {
+      replyPlayer.pause();
+      return;
+    }
+
+    void setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+    });
+    if (replyStatus.duration > 0 && replyStatus.currentTime >= replyStatus.duration - 0.1) {
+      void replyPlayer.seekTo(0);
+      replyPlayer.play();
+    } else if (!replyStatus.isLoaded) {
+      void playReplyAudio(replyAudioUrl);
+    } else {
+      replyPlayer.play();
+    }
+  }, [
+    playReplyAudio,
+    player,
+    playerStatus.playing,
+    replyAudioUrl,
+    replyPlayer,
+    replyStatus.currentTime,
+    replyStatus.duration,
+    replyStatus.isLoaded,
+    replyStatus.playing,
+  ]);
 
   const handleMicPress = useCallback(async () => {
     if (isSending) return;
 
     if (isPlayingBack) {
-      player.pause();
+      if (isPlayingUserVoice) player.pause();
+      if (isPlayingReply) replyPlayer.pause();
       return;
     }
 
@@ -328,11 +408,14 @@ export function HomeScreen({
   }, [
     isListening,
     isPlayingBack,
+    isPlayingReply,
+    isPlayingUserVoice,
     isSending,
     player,
     recorder,
     recorderState.durationMillis,
     recorderState.url,
+    replyPlayer,
     sendClipToServer,
     strings.home.notices,
   ]);
@@ -648,8 +731,10 @@ export function HomeScreen({
             <TranscriptCard
               card={activityCard}
               strings={strings.transcript}
-              isPlaying={isPlayingBack}
+              isPlaying={isPlayingUserVoice}
+              isPlayingReply={isPlayingReply}
               onTogglePlayback={handleTogglePlayback}
+              onToggleReplyPlayback={handleToggleReplyPlayback}
               onRetrySend={
                 lastClipUri
                   ? () => {
@@ -659,9 +744,8 @@ export function HomeScreen({
               }
               onChangePhoto={() => setPhotoSheetOpen(true)}
               onDismiss={() => {
-                if (isPlayingBack) {
-                  player.pause();
-                }
+                if (isPlayingUserVoice) player.pause();
+                if (isPlayingReply) replyPlayer.pause();
                 setActivityCard(null);
               }}
               onReviewAction={(action) => {
@@ -1041,11 +1125,14 @@ const styles = StyleSheet.create({
   },
   statusText: {
     ...typography.title,
-    fontSize: 32,
-    lineHeight: 40,
+    fontSize: 30,
+    lineHeight: 46,
     color: colors.textPrimary,
     textAlign: 'center',
-    marginTop: spacing.md,
+    marginTop: spacing.xxl,
+    paddingTop: 6,
+    paddingBottom: 6,
+    includeFontPadding: true,
   },
   statusTextRecording: {
     color: '#A6342A',

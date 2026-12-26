@@ -93,6 +93,7 @@ export interface AppStrings {
     retrySend: string;
     playBack: string;
     stopPlayback: string;
+    playReply: string;
     photoTaken: string;
     photoSelected: string;
     photoBodyCamera: string;
@@ -227,6 +228,7 @@ const en: AppStrings = {
     retrySend: 'Try again',
     playBack: 'Play my voice',
     stopPlayback: 'Stop',
+    playReply: 'Listen again',
     photoTaken: 'Photo taken',
     photoSelected: 'Photo selected',
     photoBodyCamera: 'Loaded cleanly from your camera. Reading text aloud will be connected next.',
@@ -360,6 +362,7 @@ const hi: AppStrings = {
     retrySend: 'फिर कोशिश करें',
     playBack: 'मेरी आवाज़ सुनें',
     stopPlayback: 'रोकें',
+    playReply: 'फिर सुनें',
     photoTaken: 'फ़ोटो ली गई',
     photoSelected: 'फ़ोटो चुनी गई',
     photoBodyCamera: 'कैमरे से फ़ोटो मिल गई है। पढ़कर सुनाने की सुविधा आगे जोड़ी जाएगी।',
@@ -493,6 +496,7 @@ const ta: AppStrings = {
     retrySend: 'மீண்டும் முயற்சி',
     playBack: 'என் குரலைக் கேள்',
     stopPlayback: 'நிறுத்து',
+    playReply: 'மீண்டும் கேள்',
     photoTaken: 'படம் எடுக்கப்பட்டது',
     photoSelected: 'படம் தேர்ந்தெடுக்கப்பட்டது',
     photoBodyCamera: 'கேமராவில் இருந்து படம் பெறப்பட்டது. வாசிக்கும் வசதி அடுத்து இணைக்கப்படும்.',
@@ -626,6 +630,7 @@ const te: AppStrings = {
     retrySend: 'మళ్ళీ ప్రయత్నించండి',
     playBack: 'నా గొంతు విను',
     stopPlayback: 'ఆపు',
+    playReply: 'మళ్ళీ విను',
     photoTaken: 'ఫోటో తీయబడింది',
     photoSelected: 'ఫోటో ఎంచుకోబడింది',
     photoBodyCamera: 'కెమెరా నుండి ఫోటో వచ్చింది. చదివి వినిపించే ఫీచర్ తదుపరి జోడించబడుతుంది.',
@@ -759,6 +764,7 @@ const mr: AppStrings = {
     retrySend: 'पुन्हा प्रयत्न करा',
     playBack: 'माझा आवाज ऐका',
     stopPlayback: 'थांबवा',
+    playReply: 'पुन्हा ऐका',
     photoTaken: 'फोटो काढला',
     photoSelected: 'फोटो निवडला',
     photoBodyCamera: 'कॅमेऱ्यातून फोटो मिळाला आहे. वाचून दाखवण्याची सुविधा पुढे जोडली जाईल.',
@@ -892,6 +898,7 @@ const bn: AppStrings = {
     retrySend: 'আবার চেষ্টা করুন',
     playBack: 'আমার কণ্ঠ শুনুন',
     stopPlayback: 'থামান',
+    playReply: 'আবার শুনুন',
     photoTaken: 'ছবি তোলা হয়েছে',
     photoSelected: 'ছবি বাছাই হয়েছে',
     photoBodyCamera: 'ক্যামেরা থেকে ছবি পাওয়া গেছে। পড়ে শোনানোর সুবিধা পরে যুক্ত হবে।',
@@ -1025,6 +1032,7 @@ const kn: AppStrings = {
     retrySend: 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ',
     playBack: 'ನನ್ನ ಧ್ವನಿ ಕೇಳಿ',
     stopPlayback: 'ನಿಲ್ಲಿಸಿ',
+    playReply: 'ಮತ್ತೆ ಕೇಳಿ',
     photoTaken: 'ಫೋಟೋ ತೆಗೆಯಲಾಗಿದೆ',
     photoSelected: 'ಫೋಟೋ ಆಯ್ಕೆಯಾಗಿದೆ',
     photoBodyCamera: 'ಕ್ಯಾಮೆರಾದಿಂದ ಫೋಟೋ ಬಂದಿದೆ. ಓದಿ ಹೇಳುವ ಸೌಲಭ್ಯ ಮುಂದೆ ಸೇರಿಸಲಾಗುವುದು.',

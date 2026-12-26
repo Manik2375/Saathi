@@ -46,6 +46,7 @@ export type ActivityCardData =
     kind: 'response';
     transcript: string;
     answer: string;
+    audioUrl?: string | null;
     durationMillis: number;
     uri: string;
   }
