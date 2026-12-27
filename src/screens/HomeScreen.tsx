@@ -52,7 +52,7 @@ import {
   DEFAULT_SERVER_URL,
   loadServerUrl,
   saveServerUrl,
-  sendSmsToBackend,
+  sendVoiceWithContext,
   uploadVoiceAudio,
 } from '../services/api';
 import {
@@ -222,6 +222,46 @@ export function HomeScreen({
       setIsSending(true);
       try {
         const result = await uploadVoiceAudio(uri, serverUrl, languageCode);
+
+        // LLM decided it needs SMS to answer
+        if (result.action === 'readSms') {
+          const granted = await getSmsPermissionAsync() ||
+            await requestSmsPermissionAsync({
+              title: strings.permissions.smsDialog.title,
+              message: strings.permissions.smsDialog.message,
+              buttonPositive: strings.permissions.smsDialog.allow,
+              buttonNegative: strings.permissions.smsDialog.cancel,
+            });
+
+          if (!granted) {
+            setActivityCard({
+              id: `sms-perm-${Date.now()}`,
+              kind: 'notice',
+              title: strings.home.notices.smsPermTitle,
+              message: strings.home.notices.smsPermBody,
+            });
+            return;
+          }
+
+          const inbox = await readSmsInboxAsync(50);
+          const smsTexts = inbox.map((s) => s.body).filter(Boolean);
+          const ctxResult = await sendVoiceWithContext(result.transcript, smsTexts, serverUrl, languageCode ?? 'hi-IN');
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setReplyAudioUrl(ctxResult.audioUrl);
+          setActivityCard({
+            id: `resp-${Date.now()}`,
+            kind: 'response',
+            transcript: result.transcript,
+            answer: ctxResult.answer,
+            audioUrl: ctxResult.audioUrl,
+            durationMillis,
+            uri,
+          });
+          if (ctxResult.audioUrl) void playReplyAudio(ctxResult.audioUrl);
+          return;
+        }
+
+        // Normal flow — no SMS needed
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setReplyAudioUrl(result.audioUrl);
         setActivityCard({
@@ -250,7 +290,7 @@ export function HomeScreen({
         setIsSending(false);
       }
     },
-    [languageCode, playReplyAudio, serverUrl]
+    [languageCode, playReplyAudio, serverUrl, strings.home.notices, strings.permissions.smsDialog]
   );
 
   const handleTestServer = useCallback(async () => {
@@ -795,18 +835,8 @@ export function HomeScreen({
         </View>
       </ScrollView>
 
-      {/* Bottom quick actions */}
+      {/* Bottom quick actions — only camera remains; bills handled by voice */}
       <View style={styles.quickActionsRow}>
-        <PillButton
-          label={strings.home.checkBills}
-          variant="secondary"
-          onPress={() => {
-            void handleCheckBills();
-          }}
-          leftIcon={<Feather name="file-text" size={20} color={colors.accent} />}
-          style={styles.quickPill}
-          textStyle={styles.quickPillText}
-        />
         <PillButton
           label={strings.home.readPhoto}
           accessibilityLabel={strings.photoSheet.title}

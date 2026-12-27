@@ -4,7 +4,7 @@ import dotenv from "dotenv"
 import fs from "fs"
 import crypto from "crypto"
 import { transcribeAudio } from "./services/saras.js"
-import { askSarvam } from "./services/sarvam105b.js"
+import { askSarvam, askSarvamWithSms, detectSmsIntent } from "./services/sarvam105b.js"
 import { synthesizeSpeech, resolveTtsLanguage } from "./services/tts.js"
 
 dotenv.config()
@@ -100,6 +100,21 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             return
         }
 
+        // Intent check: does this need SMS inbox to answer?
+        const needsSms = await detectSmsIntent(transcript)
+        console.log("Needs SMS:", needsSms)
+
+        if (needsSms) {
+            res.json({
+                transcript,
+                answer: "",
+                audioUrl: null,
+                languageCode: targetLang,
+                action: "readSms",
+            })
+            return
+        }
+
         console.log("Asking Sarvam LLM...", targetLang)
         const answer = await askSarvam(transcript, targetLang)
         console.log("Answer:", answer)
@@ -147,6 +162,40 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         })
     } finally {
         fs.unlink(audioPath, () => { })
+    }
+})
+
+// Called by frontend after it reads SMS on the device and sends it back
+app.post("/api/voice-with-context", async (req, res) => {
+    const transcript: string = req.body?.transcript ?? ""
+    const smsTexts: string[] = Array.isArray(req.body?.smsTexts) ? req.body.smsTexts : []
+    const languageCode: string = typeof req.body?.languageCode === "string"
+        ? resolveTtsLanguage(req.body.languageCode)
+        : "hi-IN"
+
+    if (!transcript) {
+        res.status(400).json({ error: "No transcript provided" })
+        return
+    }
+
+    try {
+        console.log(`voice-with-context: "${transcript}" + ${smsTexts.length} SMS, lang: ${languageCode}`)
+        const answer = await askSarvamWithSms(transcript, smsTexts, languageCode)
+        console.log("Answer:", answer)
+
+        let audioUrl: string | null = null
+        if (answer) {
+            const speech = await synthesizeSpeech(answer, languageCode)
+            pruneAudioStore()
+            const id = crypto.randomUUID()
+            audioStore.set(id, { buffer: speech.audioBuffer, mimeType: speech.mimeType, createdAt: Date.now() })
+            audioUrl = `/api/audio/${id}`
+        }
+
+        res.json({ answer, audioUrl, languageCode })
+    } catch (err: any) {
+        console.error("voice-with-context error:", err?.response?.data || err.message)
+        res.status(500).json({ error: err.message })
     }
 })
 

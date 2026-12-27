@@ -10,6 +10,7 @@ export interface VoiceApiResponse {
   answer: string;
   audioUrl: string | null;
   languageCode: string | null;
+  action?: 'readSms' | null;
 }
 
 export function normalizeServerUrl(url: string): string {
@@ -100,6 +101,7 @@ export function uploadVoiceAudio(
           answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
           audioUrl: resolvedAudioUrl,
           languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
+          action: (payload as { action?: string })?.action === 'readSms' ? 'readSms' : null,
         });
         return;
       }
@@ -133,6 +135,48 @@ export function uploadVoiceAudio(
 
     xhr.send(formData);
   });
+}
+
+export interface VoiceWithContextResponse {
+  answer: string;
+  audioUrl: string | null;
+  languageCode: string | null;
+}
+
+export async function sendVoiceWithContext(
+  transcript: string,
+  smsTexts: string[],
+  serverUrl: string,
+  languageCode = 'hi-IN'
+): Promise<VoiceWithContextResponse> {
+  const baseUrl = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/voice-with-context`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript, smsTexts, languageCode }),
+      signal: controller.signal,
+    });
+
+    const payload = await res.json() as { answer?: string; audioUrl?: string | null; languageCode?: string; error?: string };
+    if (!res.ok) throw new Error(payload.error ?? `Server error ${res.status}`);
+
+    const rawAudioUrl = typeof payload.audioUrl === 'string' ? payload.audioUrl : null;
+    const resolvedAudioUrl = rawAudioUrl
+      ? /^https?:\/\//i.test(rawAudioUrl) ? rawAudioUrl : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
+      : null;
+
+    return {
+      answer: typeof payload.answer === 'string' ? payload.answer.trim() : '',
+      audioUrl: resolvedAudioUrl,
+      languageCode: typeof payload.languageCode === 'string' ? payload.languageCode : null,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export interface SmsApiResponse {

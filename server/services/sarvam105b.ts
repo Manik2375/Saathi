@@ -70,3 +70,73 @@ export async function askSarvam(
   const content = response.data?.choices?.[0]?.message?.content;
   return typeof content === "string" ? content.trim() : "";
 }
+
+// Returns true if the user's message likely requires reading their SMS inbox
+export async function detectSmsIntent(userMessage: string): Promise<boolean> {
+  const response = await axios.post(
+    "https://api.sarvam.ai/v1/chat/completions",
+    {
+      model: "sarvam-105b-conversations",
+      messages: [
+        {
+          role: "system",
+          content: "You are an intent classifier. Reply with exactly one word: SMS or NONE.",
+        },
+        {
+          role: "user",
+          content: `Does this message require reading the user's SMS inbox to give a useful answer? Message: "${userMessage}"`,
+        },
+      ],
+      max_tokens: 5,
+      temperature: 0,
+    },
+    {
+      headers: {
+        "api-subscription-key": API_KEY,
+        "Content-Type": "application/json",
+      },
+      timeout: 15000,
+    }
+  );
+
+  const reply: string = response.data?.choices?.[0]?.message?.content ?? "";
+  return reply.trim().toUpperCase().startsWith("SMS");
+}
+
+export async function askSarvamWithSms(
+  userMessage: string,
+  smsTexts: string[],
+  languageCode?: string | null
+): Promise<string> {
+  const smsBlock = smsTexts.slice(0, 40).join("\n---\n");
+  const contextualMessage = `User's recent SMS messages:\n\n${smsBlock}\n\nUser's question: ${userMessage}`;
+
+  const response = await axios.post(
+    "https://api.sarvam.ai/v1/chat/completions",
+    {
+      model: "sarvam-105b-conversations",
+      messages: [
+        {
+          role: "system",
+          content: buildSystemPrompt(languageCode),
+        },
+        {
+          role: "user",
+          content: contextualMessage,
+        },
+      ],
+      max_tokens: 400,
+      temperature: 0.5,
+    },
+    {
+      headers: {
+        "api-subscription-key": API_KEY,
+        "Content-Type": "application/json",
+      },
+      timeout: 30000,
+    }
+  );
+
+  const content = response.data?.choices?.[0]?.message?.content;
+  return typeof content === "string" ? content.trim() : "";
+}
