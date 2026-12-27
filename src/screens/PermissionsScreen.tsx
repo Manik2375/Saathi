@@ -13,6 +13,11 @@ import {
   getSmsPermissionAsync,
   requestSmsPermissionAsync,
 } from '../../modules/saathi-sms';
+import {
+  getContactsPermissionAsync,
+  requestCallPermissionAsync,
+  requestContactsPermissionAsync,
+} from '../../modules/saathi-actions';
 import { PillButton } from '../components/PillButton';
 import { getStrings } from '../i18n/strings';
 import { PERMISSION_ITEMS } from '../services/mockAssistant';
@@ -53,11 +58,12 @@ export function PermissionsScreen({
     let active = true;
 
     async function syncRealPermissions() {
-      const [mic, sms, gallery, camera] = await Promise.all([
+      const [mic, sms, gallery, camera, contacts] = await Promise.all([
         getRecordingPermissionsAsync(),
         getSmsPermissionAsync(),
         MediaLibrary.getPermissionsAsync(false, ['photo']),
         ImagePicker.getCameraPermissionsAsync(),
+        getContactsPermissionAsync(),
       ]);
 
       if (!active) return;
@@ -65,6 +71,7 @@ export function PermissionsScreen({
       onSetPermission('sms', sms);
       onSetPermission('gallery', gallery.granted);
       onSetPermission('camera', camera.granted);
+      onSetPermission('contactsAndCalls', contacts);
     }
 
     void syncRealPermissions();
@@ -100,6 +107,14 @@ export function PermissionsScreen({
       onSetPermission('camera', res.granted);
       return;
     }
+    if (key === 'contactsAndCalls') {
+      const contactsGranted = await requestContactsPermissionAsync();
+      if (contactsGranted) {
+        await requestCallPermissionAsync();
+      }
+      onSetPermission('contactsAndCalls', contactsGranted);
+      return;
+    }
     onTogglePermission(key);
   };
 
@@ -127,6 +142,12 @@ export function PermissionsScreen({
 
     const camera = await ImagePicker.requestCameraPermissionsAsync();
     onSetPermission('camera', camera.granted);
+
+    const contacts = await requestContactsPermissionAsync();
+    if (contacts) {
+      await requestCallPermissionAsync();
+    }
+    onSetPermission('contactsAndCalls', contacts);
 
     onAllowAndContinue();
   };

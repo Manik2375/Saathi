@@ -6,7 +6,8 @@ import crypto from "crypto"
 import { transcribeAudio } from "./services/saras.js"
 import {
     askSarvam,
-    detectSmsIntent,
+    detectAssistantIntent,
+    draftShareMessage,
     selectRelevantSms,
     type SmsInput,
 } from "./services/sarvam105b.js"
@@ -144,6 +145,60 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             return
         }
 
+        const assistantIntent = await detectAssistantIntent(transcript, Boolean(documentText))
+        console.log("Assistant intent:", assistantIntent)
+
+        if (assistantIntent.intent === "call" && assistantIntent.contactQuery) {
+            const confirmPrompt = await askSarvam(
+                `The user wants to call "${assistantIntent.contactQuery}". Write one short, calm sentence asking them to confirm before placing the call.`,
+                targetLang
+            )
+            const tts = await generateAndStoreAudio(confirmPrompt, targetLang)
+            res.json({
+                action: "call",
+                needsSms: false,
+                usedSms: false,
+                usedDocument: false,
+                contactQuery: assistantIntent.contactQuery,
+                searchTerms: assistantIntent.searchTerms,
+                transcript,
+                answer: confirmPrompt,
+                languageCode: targetLang,
+                ...tts,
+            })
+            return
+        }
+
+        if (assistantIntent.intent === "message" && assistantIntent.contactQuery) {
+            const channel = assistantIntent.channel || "sms"
+            const messageText =
+                assistantIntent.messageDraft && !documentText
+                    ? assistantIntent.messageDraft
+                    : await draftShareMessage(transcript, targetLang, documentText, documentName)
+
+            const channelLabel = channel === "sms" ? "SMS" : "WhatsApp"
+            const confirmPrompt = await askSarvam(
+                `The user wants to send a ${channelLabel} message to "${assistantIntent.contactQuery}". Write one short, calm sentence asking them to check the message and confirm before sending.`,
+                targetLang
+            )
+            const tts = await generateAndStoreAudio(confirmPrompt, targetLang)
+            res.json({
+                action: "message",
+                channel,
+                needsSms: false,
+                usedSms: false,
+                usedDocument: Boolean(documentText),
+                contactQuery: assistantIntent.contactQuery,
+                searchTerms: assistantIntent.searchTerms,
+                messageText,
+                transcript,
+                answer: confirmPrompt,
+                languageCode: targetLang,
+                ...tts,
+            })
+            return
+        }
+
         if (documentText) {
             console.log("Asking Sarvam LLM with active document...", targetLang, documentName)
             const answer = await askSarvam(transcript, targetLang, {
@@ -166,14 +221,11 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             return
         }
 
-        const smsIntent = await detectSmsIntent(transcript)
-        console.log("SMS intent:", smsIntent)
-
-        if (smsIntent.needsSms) {
+        if (assistantIntent.intent === "sms_lookup") {
             res.json({
                 needsSms: true,
                 transcript,
-                searchTerms: smsIntent.searchTerms,
+                searchTerms: assistantIntent.searchTerms,
                 languageCode: targetLang,
             })
             return

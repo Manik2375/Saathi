@@ -16,7 +16,10 @@ export interface VoiceApiResponse {
   answer: string;
   audioUrl: string | null;
   languageCode: string | null;
-  action?: 'readSms' | null;
+  action?: 'readSms' | 'call' | 'message' | null;
+  contactQuery?: string;
+  channel?: 'whatsapp' | 'sms';
+  messageText?: string;
   needsSms?: boolean;
   searchTerms?: string[];
   usedSms?: boolean;
@@ -108,12 +111,30 @@ export function uploadVoiceAudio(
             : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
           : null;
 
+        const rawAction = (payload as { action?: string })?.action;
         resolve({
           transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
           answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
           audioUrl: resolvedAudioUrl,
           languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
-          action: (payload as { action?: string })?.action === 'readSms' ? 'readSms' : null,
+          action:
+            rawAction === 'readSms' || rawAction === 'call' || rawAction === 'message'
+              ? rawAction
+              : null,
+          contactQuery:
+            typeof (payload as { contactQuery?: unknown })?.contactQuery === 'string'
+              ? (payload as { contactQuery: string }).contactQuery
+              : undefined,
+          channel:
+            (payload as { channel?: string })?.channel === 'sms'
+              ? 'sms'
+              : (payload as { channel?: string })?.channel === 'whatsapp'
+                ? 'whatsapp'
+                : undefined,
+          messageText:
+            typeof (payload as { messageText?: unknown })?.messageText === 'string'
+              ? (payload as { messageText: string }).messageText
+              : undefined,
           needsSms: Boolean((payload as { needsSms?: unknown })?.needsSms),
           searchTerms: Array.isArray((payload as { searchTerms?: unknown })?.searchTerms)
             ? ((payload as { searchTerms?: unknown[] }).searchTerms ?? []).filter(

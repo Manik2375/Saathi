@@ -23,6 +23,16 @@ import {
   requestSmsPermissionAsync,
   type SmsMessage,
 } from '../../modules/saathi-sms';
+import {
+  getCallPermissionAsync,
+  getContactsPermissionAsync,
+  getSendSmsPermissionAsync,
+  requestCallPermissionAsync,
+  requestContactsPermissionAsync,
+  requestSendSmsPermissionAsync,
+  searchContactsAsync,
+  type ContactMatch,
+} from '../../modules/saathi-actions';
 import { PillButton } from '../components/PillButton';
 import {
   colors,
@@ -33,7 +43,7 @@ import {
   typography,
 } from '../theme/tokens';
 
-type InspectorTab = 'gallery' | 'sms' | 'status';
+type InspectorTab = 'gallery' | 'sms' | 'contacts' | 'status';
 
 interface DevInspectorScreenProps {
   onBack: () => void;
@@ -44,6 +54,9 @@ interface RealPermSnapshot {
   sms: boolean;
   gallery: boolean;
   camera: boolean;
+  contacts: boolean;
+  call: boolean;
+  sendSms: boolean;
 }
 
 function formatTimestamp(ms: number | null): string {
@@ -67,10 +80,14 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
     sms: false,
     gallery: false,
     camera: false,
+    contacts: false,
+    call: false,
+    sendSms: false,
   });
 
   const [photos, setPhotos] = useState<AssetInfo[]>([]);
   const [messages, setMessages] = useState<SmsMessage[]>([]);
+  const [contacts, setContacts] = useState<ContactMatch[]>([]);
   const [selectedPhoto, setSelectedPhoto] = useState<AssetInfo | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -78,11 +95,14 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
     setLoading(true);
     setErrorText(null);
     try {
-      const [mic, sms, gallery, camera] = await Promise.all([
+      const [mic, sms, gallery, camera, readContacts, callPhone, sendSms] = await Promise.all([
         getRecordingPermissionsAsync(),
         getSmsPermissionAsync(),
         MediaLibrary.getPermissionsAsync(false, ['photo']),
         ImagePicker.getCameraPermissionsAsync(),
+        getContactsPermissionAsync(),
+        getCallPermissionAsync(),
+        getSendSmsPermissionAsync(),
       ]);
 
       setPermStatus({
@@ -90,6 +110,9 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
         sms,
         gallery: gallery.granted,
         camera: camera.granted,
+        contacts: readContacts,
+        call: callPhone,
+        sendSms,
       });
 
       if (gallery.granted) {
@@ -120,6 +143,18 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
       } else {
         setMessages([]);
       }
+
+      if (readContacts) {
+        try {
+          const list = await searchContactsAsync([]);
+          setContacts(list);
+        } catch {
+          setErrorText('Could not read contacts on this device.');
+          setContacts([]);
+        }
+      } else {
+        setContacts([]);
+      }
     } finally {
       setLoading(false);
     }
@@ -139,6 +174,12 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
       await MediaLibrary.requestPermissionsAsync(false, ['photo']);
     } else if (kind === 'camera') {
       await ImagePicker.requestCameraPermissionsAsync();
+    } else if (kind === 'contacts') {
+      await requestContactsPermissionAsync();
+    } else if (kind === 'call') {
+      await requestCallPermissionAsync();
+    } else if (kind === 'sendSms') {
+      await requestSendSmsPermissionAsync();
     }
     await loadAll();
   };
@@ -194,6 +235,7 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
           [
             { id: 'gallery', label: `Gallery (${photos.length})` },
             { id: 'sms', label: `SMS (${messages.length})` },
+            { id: 'contacts', label: `Contacts (${contacts.length})` },
             { id: 'status', label: 'Status' },
           ] as const
         ).map((item) => {
@@ -327,6 +369,49 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
             )
           ) : null}
 
+          {tab === 'contacts' ? (
+            !permStatus.contacts ? (
+              <Animated.View entering={FadeInDown.duration(260)} style={styles.emptyCard}>
+                <Feather name="users" size={38} color={colors.accent} />
+                <Text style={styles.emptyTitle}>Contacts permission needed</Text>
+                <Text style={styles.emptyBody}>
+                  Allow Contacts access to inspect real contacts available for voice calling and messaging.
+                </Text>
+                <PillButton
+                  label="Allow Contacts Access"
+                  onPress={() => {
+                    void handleRequest('contacts');
+                  }}
+                  style={styles.emptyBtn}
+                />
+              </Animated.View>
+            ) : contacts.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Feather name="users" size={36} color={colors.textMuted} />
+                <Text style={styles.emptyTitle}>No contacts found</Text>
+                <Text style={styles.emptyBody}>
+                  Contacts permission is granted, and 0 phone contacts were returned.
+                </Text>
+              </View>
+            ) : (
+              <Animated.View entering={FadeIn.duration(240)} style={styles.smsList}>
+                {contacts.map((contact) => (
+                  <View key={`${contact.id}-${contact.number}`} style={styles.contactCard}>
+                    <View style={styles.contactAvatar}>
+                      <Text style={styles.contactInitial}>
+                        {(contact.name[0] || '?').toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={styles.statusLabelWrap}>
+                      <Text style={styles.smsSender}>{contact.name}</Text>
+                      <Text style={styles.smsDate}>{contact.number}</Text>
+                    </View>
+                  </View>
+                ))}
+              </Animated.View>
+            )
+          ) : null}
+
           {tab === 'status' ? (
             <Animated.View entering={FadeInDown.duration(260)} style={styles.statusCard}>
               {(
@@ -335,6 +420,9 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
                   { key: 'sms', label: 'SMS Inbox', icon: 'message-square' },
                   { key: 'gallery', label: 'Gallery Photos', icon: 'image' },
                   { key: 'camera', label: 'Camera', icon: 'camera' },
+                  { key: 'contacts', label: 'Contacts', icon: 'users' },
+                  { key: 'call', label: 'Direct Phone Calls', icon: 'phone-call' },
+                  { key: 'sendSms', label: 'Send SMS', icon: 'send' },
                 ] as const
               ).map((row, idx, arr) => {
                 const granted = permStatus[row.key];
@@ -514,12 +602,37 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     ...typography.label,
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '600',
     color: colors.textSecondary,
   },
   segmentTextActive: {
     color: colors.textPrimary,
+  },
+  contactCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    ...shadows.card,
+  },
+  contactAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  contactInitial: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.accentDeep,
   },
   errorBanner: {
     backgroundColor: colors.dangerSoft,

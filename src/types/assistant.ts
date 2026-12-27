@@ -42,8 +42,9 @@ export type AssistantState = 'idle' | 'listening' | 'thinking' | 'speaking';
 
 export interface PendingAction {
   id: string;
-  kind: 'call' | 'whatsapp';
+  kind: 'call' | 'whatsapp' | 'sms';
   contactName: string;
+  phoneNumber?: string;
   relation: string;
   detail: string;
   confirmLabel: string;

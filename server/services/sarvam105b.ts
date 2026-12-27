@@ -15,6 +15,140 @@ export interface SmsIntentResult {
   searchTerms: string[];
 }
 
+export type AssistantIntentKind = "chat" | "sms_lookup" | "call" | "message";
+
+export interface AssistantIntentResult {
+  intent: AssistantIntentKind;
+  searchTerms: string[];
+  contactQuery?: string;
+  channel?: "whatsapp" | "sms";
+  messageDraft?: string;
+}
+
+export async function detectAssistantIntent(
+  userMessage: string,
+  hasActiveDocument: boolean
+): Promise<AssistantIntentResult> {
+  const text = userMessage.trim();
+  if (!text) {
+    return { intent: "chat", searchTerms: [] };
+  }
+
+  const prompt = `Classify the user's voice request into ONE intent:
+- "call": User wants to place a phone call to a person (e.g. "Call Priya", "प्रिया को कॉल करो", "Ring Mom").
+- "message": User wants to send a text / WhatsApp / SMS message to a person — including sending details of an active document (e.g. "Send this document detail to Rohan", "WhatsApp Mom that I reached home", "Message Priya the bill amount", "राहुल को इस बिल की जानकारी भेज दो").
+- "sms_lookup": User wants information that likely lives in their phone's SMS inbox (application number, bill, due date, OTP, PNR, tracking/order ID, bank alert). Do NOT choose "sms_lookup" if activeDocument is true and the user is asking about the document.
+- "chat": Normal question, greeting, or question about the active document.
+
+activeDocument=${hasActiveDocument}
+
+Rules:
+- For "call" or "message", ALWAYS provide "contactQuery" (the person's name/relation as spoken) AND put English/Latin transliterated variations of that name in "searchTerms" (for example if user said "प्रिया" or "रोहन", put ["priya"] or ["rohan"] so Android contacts can match Latin names).
+- For "message", set "channel" to "sms" by default (so messages send directly via SMS without extra taps). ONLY set "channel" to "whatsapp" if the user explicitly asks for WhatsApp.
+- For "message", set "messageDraft" to the short message the user asked to send (leave "" if they asked to send details from the active document so it can be generated from the document).
+
+Return ONLY valid JSON:
+{"intent":"chat|sms_lookup|call|message","contactQuery":"","searchTerms":[],"channel":"sms","messageDraft":""}
+
+User said: "${text}"`;
+
+  try {
+    const raw = await callChat(
+      [
+        {
+          role: "system",
+          content: "You are a strict JSON intent classifier. Output only a valid JSON object.",
+        },
+        { role: "user", content: prompt },
+      ],
+      180,
+      0
+    );
+
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return { intent: "chat", searchTerms: [] };
+    }
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      intent?: unknown;
+      contactQuery?: unknown;
+      searchTerms?: unknown;
+      channel?: unknown;
+      messageDraft?: unknown;
+    };
+
+    const intent: AssistantIntentKind =
+      parsed.intent === "call" ||
+      parsed.intent === "message" ||
+      parsed.intent === "sms_lookup"
+        ? parsed.intent
+        : "chat";
+
+    const terms = Array.isArray(parsed.searchTerms)
+      ? parsed.searchTerms
+          .filter((item): item is string => typeof item === "string" && item.trim().length >= 1)
+          .map((item) => item.trim().toLowerCase())
+          .slice(0, 8)
+      : [];
+
+    const contactQuery =
+      typeof parsed.contactQuery === "string" ? parsed.contactQuery.trim() : "";
+
+    const channel: "whatsapp" | "sms" =
+      parsed.channel === "whatsapp" ? "whatsapp" : "sms";
+
+    const messageDraft =
+      typeof parsed.messageDraft === "string" ? parsed.messageDraft.trim() : "";
+
+    return {
+      intent: intent === "sms_lookup" && hasActiveDocument ? "chat" : intent,
+      contactQuery,
+      searchTerms: terms.length > 0 ? terms : contactQuery ? [contactQuery.toLowerCase()] : [],
+      channel,
+      messageDraft,
+    };
+  } catch {
+    return { intent: "chat", searchTerms: [] };
+  }
+}
+
+export async function draftShareMessage(
+  userInstruction: string,
+  languageCode: string,
+  documentText?: string,
+  documentName?: string
+): Promise<string> {
+  const languageRule =
+    LANGUAGE_INSTRUCTIONS[languageCode] ||
+    "Write in the exact same language the user spoke.";
+
+  const contextBlock = documentText?.trim()
+    ? `\n\nDocument (${documentName || "Document"}):\n${documentText.trim().slice(0, 6000)}`
+    : "";
+
+  const prompt = `Draft ONLY the exact short message text that will be sent to another person.
+- Follow the user's instruction accurately.
+- ${languageRule}
+- Do NOT include quotes, greetings like "Here is the message:", markdown, or explanations — return ONLY the message body itself.
+- Keep it short, clear, and polite (1 to 3 concise sentences). If using a document, include the key real details (such as names, amounts, dates, or reference/application numbers) and never invent missing details.${contextBlock}
+
+User request: "${userInstruction}"`;
+
+  const draft = await callChat(
+    [
+      {
+        role: "system",
+        content: "You write concise, ready-to-send SMS/WhatsApp messages. Output only the message text.",
+      },
+      { role: "user", content: prompt },
+    ],
+    220,
+    0.25
+  );
+
+  return draft.replace(/^["'“”]+|["'“”]+$/g, "").trim();
+}
+
 const LANGUAGE_INSTRUCTIONS: Record<string, string> = {
   "en-IN": "Reply strictly in natural, simple Indian English using Latin script.",
   "hi-IN":

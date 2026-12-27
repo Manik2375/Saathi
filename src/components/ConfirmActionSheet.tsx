@@ -40,13 +40,16 @@ export function ConfirmActionSheet({
   }
 
   const isCall = action.kind === 'call';
+  const isSms = action.kind === 'sms';
   const contactName =
     action.id === 'preview-call' || action.id === 'preview-whatsapp'
       ? strings.familyContact
       : action.contactName;
   const title = isCall
     ? strings.callTitle(contactName)
-    : strings.whatsappTitle(contactName);
+    : isSms
+      ? `SMS ${contactName}?`
+      : strings.whatsappTitle(contactName);
   const relation =
     action.id === 'preview-call' || action.id === 'preview-whatsapp'
       ? strings.previewRelation
@@ -98,7 +101,7 @@ export function ConfirmActionSheet({
 
           <View style={styles.iconCircle}>
             <Feather
-              name={isCall ? 'phone-call' : 'message-circle'}
+              name={isCall ? 'phone-call' : isSms ? 'message-square' : 'message-circle'}
               size={30}
               color={colors.accent}
             />

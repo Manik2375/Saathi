@@ -7,75 +7,93 @@
 
 ---
 
-## About Saathi
+## Why Saathi Exists
 
-Smartphones can feel crowded, tiny, and overwhelming—especially for parents and grandparents who just want simple help in their own language.
+Modern smartphones are built for fast thumbs, tiny icons, and endless menus. For millions of Indian parents and grandparents, everyday tasks—checking an electricity bill in SMS, understanding a government letter or hospital report, finding an application number, or calling a family member—still feel stressful and confusing.
 
-**Saathi** turns everyday phone tasks into a friendly conversation. Open the app, tap one big button, and speak naturally. Saathi listens carefully, replies in a warm and respectful voice, and keeps every screen calm, large, and effortless to read.
+Most people don't need another complicated app. They need a **patient, trusted companion** that speaks their language, understands their phone, and gets small everyday jobs done with one tap.
 
 <div align="center">
   <img src="./docs/app-home.jpg" alt="Saathi home screen in Hindi" width="320" />
 </div>
 
-### What makes Saathi thoughtful
-- **Speak in your own language** — Works in **Hindi, English, Tamil, Telugu, Marathi, Bengali, and Kannada**. Every button, message, and spoken reply follows your chosen language.
-- **Built for clarity and comfort** — Soft off-white background, generous spacing, large high-contrast text, and big touch-friendly buttons designed for older hands and eyes.
-- **One button, zero confusion** — Tap the warm microphone button to start speaking, see a clear **Mic On** indicator while listening, and hear Saathi speak back aloud while showing the reply on screen.
-- **Ready for bills, letters, and sharing** — Quickly check bills, take or pick a photo of any document, or share photos and PDFs directly to Saathi from WhatsApp, Gallery, or Files.
-- **Always safe before acting** — Clear confirmation screens before sensitive actions like calling family or sending a message.
+---
+
+## Who It Is Built For
+
+- **Elders and older adults** who prefer speaking in their mother tongue over typing on tiny keyboards.
+- **Indian families** who want a calm, safe way for parents and grandparents to stay independent with bills, documents, calls, and messages.
+- **First-time or less-confident smartphone users** who want large text, high contrast, and zero clutter instead of crowded app screens.
 
 ---
 
-## Development Steps
+## What Saathi Can Do
 
-Follow these steps to run **Saathi** locally on your Android phone (no cloud build required).
+- **11 Indian languages** — Screens, listening, and voice replies in English, Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi, and Odia.
+- **One tap to talk** — Tap the big mic button and hear a short, warm voice reply.
+- **Check bills & SMS** — Ask about due dates, bills, or application numbers. SMS is checked only when you ask.
+- **Read photos & PDFs** — Snap a photo, pick from Gallery, or share directly from WhatsApp, then ask questions by voice.
+- **Call & send SMS by voice** — Call family or send direct SMS (including document details). Always asks you to confirm first.
+- **Easy on the eyes** — Big text, clear contrast, and large buttons made for older adults.
 
-### 1. Prerequisites
-- **Node.js 22+** and **npm**
-- **JDK 25** (on Fedora: `sudo dnf install -y java-25-openjdk-devel`)
-- **Android SDK** (install **Android Studio** and complete the Standard setup so the SDK lives at `~/Android/Sdk`)
-- A **Sarvam AI API key** for voice transcription, chat replies, and speech output
-- An Android phone with **USB debugging** enabled (under **Settings → Developer options**)
+---
 
-Add your Java and Android paths to `~/.bashrc`, then run `source ~/.bashrc`:
+## How Saathi Differs from ChatGPT, Gemini & Other Assistants
+
+General AI assistants are great for open-ended chatting and research—but they live in a separate box from an elder's actual phone and daily life.
+
+| | **Saathi** | **ChatGPT / Gemini / Other Chat Apps** |
+|---|---|---|
+| **Interface** | One calm screen with one big mic button and oversized controls | Dense chat threads, tiny icons, keyboards, and cluttered menus |
+| **Language experience** | Entire app UI, listening, and voice replies adapt to **11 Indian languages** | Often English-first menus with mixed or less natural regional phrasing |
+| **Real phone actions** | Places **direct phone calls** and sends **direct SMS** after a clear confirmation sheet | Cannot directly place calls or send SMS from inside the chat |
+| **SMS & bill awareness** | Reads your **real SMS inbox on demand** to answer bill, due date, PNR, or application number questions | No access to your SMS inbox unless you manually copy-paste messages |
+| **Share-to-read documents** | Share any bill/letter straight from **WhatsApp or Gallery** into Saathi, ask by voice, and forward the summary to family | Requires opening the app, uploading, typing prompts, and copying results back out |
+| **Privacy by design** | SMS messages stay on your phone until you ask an inbox/bill question; mandatory confirmation before calls/SMS | You have to manually decide what personal text to paste into a prompt |
+| **Tone & pacing** | Short, warm, respectful 1–2 sentence spoken answers designed to be heard aloud | Often long, markdown-heavy paragraphs better suited for reading on a laptop |
+
+---
+
+## Quick Start
+
+### 1. Download the app
+Download the latest **`Saathi.apk`** from **[GitHub Releases](https://github.com/Manik2375/Saathi/releases)** and install it on your Android phone.
+
+### 2. Run the backend server
+Make sure your computer and phone are on the **same Wi-Fi network**, then:
+
 ```bash
-export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
-export ANDROID_HOME=$HOME/Android/Sdk
-export PATH=$PATH:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin
-```
-
-### 2. Install dependencies
-```bash
+cd server
 npm install
-cd server && npm install && cd ..
 ```
 
-### 3. Configure and start the voice server
-Create `server/.env`:
+Create `server/.env` with your Sarvam AI API key:
 ```env
 SARVAM_API_KEY=your_sarvam_api_key_here
 ```
 
 Start the server:
 ```bash
-cd server
 npm run dev
 ```
-It runs on port `3000` (`http://<your-computer-ip>:3000`). Make sure your phone and computer are on the same Wi-Fi network.
+The server runs on port `3000` (`http://<your-computer-ip>:3000`).
 
-### 4. Build and install the Android app (first time)
-```bash
-npx expo prebuild --platform android
-echo "sdk.dir=$HOME/Android/Sdk" > android/local.properties
-npx expo run:android --device
-```
-Select your connected Android phone when prompted. You only need to repeat this step when adding native packages or updating `app.json`.
+### 3. Connect the app to your backend
+1. Open **Saathi** on your phone.
+2. Tap the **Settings** (gear) icon in the top-right corner.
+3. Enter your backend URL (for example, `http://192.168.1.8:3000`).
+4. Tap **Test** to confirm the connection—you're ready to speak!
 
-### 5. Daily development
-With the server running in one terminal, start the app in another:
-```bash
-npx expo start
-```
-Open **Saathi** on your phone—changes to the UI and app logic reload automatically as you save.
+> Looking to build from source, run locally with Metro, or compile your own APK? See **[DEVELOPMENT.md](./DEVELOPMENT.md)**.
 
-If your computer's Wi-Fi IP changes, open **Settings** inside Saathi to update the **Server URL** and tap **Test**.
+---
+
+## Future Scope
+
+- **Smart reminders & medicine alerts** — Set gentle voice reminders for tablets, doctor visits, and bill due dates without navigating a calendar app.
+- **Scam & fraud SMS protection** — Automatically warn elders in simple language about suspicious links, fake KYC alerts, and OTP scams.
+- **Contact chooser for duplicate names** — Display a clear, large-button picker whenever more than one contact matches a spoken name (e.g., multiple "Rahul" or "Doctor" entries).
+- **Hosted cloud backend** — Deploy the voice server so families can install Saathi and start using it right away without running a computer on home Wi-Fi.
+- **Richer document understanding** — Better support for multi-page PDFs, handwritten prescriptions, and saving key details (amounts, due dates, reference numbers) for quick recall later.
+- **Offline fallback & faster wake-up** — Handle simple commands like calling favorite contacts even on patchy networks.
+- **Family caregiver updates** — Optional, consent-based summaries so children living in another city can help keep track of pending bills or important letters.

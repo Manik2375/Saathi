@@ -36,6 +36,18 @@ import {
   requestSmsPermissionAsync,
 } from '../../modules/saathi-sms';
 import {
+  getCallPermissionAsync,
+  getContactsPermissionAsync,
+  getSendSmsPermissionAsync,
+  makeDirectCallAsync,
+  openWhatsAppMessageAsync,
+  requestCallPermissionAsync,
+  requestContactsPermissionAsync,
+  requestSendSmsPermissionAsync,
+  searchContactsAsync,
+  sendDirectSmsAsync,
+} from '../../modules/saathi-actions';
+import {
   addSharedItemsListener,
   clearPendingSharedItemsAsync,
   getPendingSharedItemsAsync,
@@ -251,6 +263,78 @@ export function HomeScreen({
           ? { text: activeDocument.extractedText, name: activeDocument.fileName }
           : null;
         const result = await uploadVoiceAudio(uri, serverUrl, languageCode, docContext);
+
+        // Voice intent: call or send WhatsApp/SMS (with confirmation sheet before executing!)
+        if ((result.action === 'call' || result.action === 'message') && result.contactQuery) {
+          const contactsGranted =
+            (await getContactsPermissionAsync()) || (await requestContactsPermissionAsync());
+
+          if (!contactsGranted) {
+            setActivityCard({
+              id: `contacts-perm-${Date.now()}`,
+              kind: 'notice',
+              title: 'Contacts permission needed',
+              message: `Please allow Contacts access so Saathi can find ${result.contactQuery}.`,
+            });
+            return;
+          }
+
+          const queries = Array.from(
+            new Set([
+              result.contactQuery,
+              ...(result.searchTerms ?? []),
+            ].filter(Boolean))
+          );
+          const matches = await searchContactsAsync(queries);
+
+          if (matches.length === 0) {
+            setActivityCard({
+              id: `no-contact-${Date.now()}`,
+              kind: 'notice',
+              title: 'Contact not found',
+              message: `I could not find "${result.contactQuery}" in your contacts.`,
+            });
+            return;
+          }
+
+          const best = matches[0];
+          const isCall = result.action === 'call';
+          const channel = result.channel === 'whatsapp' ? 'whatsapp' : 'sms';
+
+          const pending: PendingAction = {
+            id: `real-${result.action}-${Date.now()}`,
+            kind: isCall ? 'call' : channel,
+            contactName: best.name,
+            phoneNumber: best.number,
+            relation: isCall
+              ? 'Phone call'
+              : channel === 'sms'
+                ? 'SMS message'
+                : 'WhatsApp message',
+            detail: best.number,
+            confirmLabel: isCall ? strings.confirmSheet.yesCall : strings.confirmSheet.yesSend,
+            cancelLabel: strings.confirmSheet.cancel,
+            messagePreview: isCall ? undefined : result.messageText,
+          };
+
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setReplyAudioUrl(result.audioUrl);
+          setActivityCard({
+            id: `resp-${Date.now()}`,
+            kind: 'response',
+            transcript: result.transcript,
+            answer: result.answer,
+            audioUrl: result.audioUrl,
+            usedDocument: result.usedDocument,
+            durationMillis,
+            uri,
+          });
+          setConfirmAction(pending);
+          if (result.audioUrl) {
+            void playReplyAudio(result.audioUrl);
+          }
+          return;
+        }
 
         // LLM detected the user is asking for info that may be in SMS (e.g. application number, bill, PNR)
         if ((result.needsSms || result.action === 'readSms') && result.transcript) {
@@ -709,17 +793,91 @@ export function HomeScreen({
   }, [handleSendDocument, strings.home.notices]);
 
   const handleConfirmAction = useCallback(
-    (action: PendingAction) => {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    async (action: PendingAction) => {
       setConfirmAction(null);
+
+      // Preview buttons inside Settings stay mock-only
+      if (!action.phoneNumber) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setActivityCard({
+          id: `confirm-${Date.now()}`,
+          kind: 'notice',
+          title: strings.home.notices.confirmPreviewTitle,
+          message:
+            action.kind === 'call'
+              ? strings.home.notices.confirmCallDone
+              : strings.home.notices.confirmWhatsappDone,
+        });
+        return;
+      }
+
+      if (action.kind === 'call') {
+        const hasCallPerm =
+          (await getCallPermissionAsync()) || (await requestCallPermissionAsync());
+        const started = await makeDirectCallAsync(action.phoneNumber);
+        if (started) {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setActivityCard({
+            id: `call-ok-${Date.now()}`,
+            kind: 'notice',
+            title: hasCallPerm ? 'Calling' : 'Dialer opened',
+            message: `${action.contactName} · ${action.phoneNumber}`,
+          });
+        } else {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+          setActivityCard({
+            id: `call-err-${Date.now()}`,
+            kind: 'notice',
+            title: 'Could not place call',
+            message: `Unable to call ${action.contactName} (${action.phoneNumber}).`,
+          });
+        }
+        return;
+      }
+
+      const body = action.messagePreview?.trim() ?? '';
+      if (!body) {
+        setActivityCard({
+          id: `msg-empty-${Date.now()}`,
+          kind: 'notice',
+          title: 'Message empty',
+          message: 'No message text was prepared to send.',
+        });
+        return;
+      }
+
+      if (action.kind === 'whatsapp') {
+        const opened = await openWhatsAppMessageAsync(action.phoneNumber, body);
+        setActivityCard({
+          id: `wa-res-${Date.now()}`,
+          kind: 'notice',
+          title: opened ? 'WhatsApp opened' : 'Could not open WhatsApp',
+          message: opened
+            ? `Message ready for ${action.contactName}. Tap Send in WhatsApp.`
+            : `Make sure WhatsApp is installed on this phone.`,
+        });
+        return;
+      }
+
+      // Direct SMS send (with safe composer fallback if SEND_SMS is denied)
+      const hasSendPerm =
+        (await getSendSmsPermissionAsync()) || (await requestSendSmsPermissionAsync());
+      const outcome = await sendDirectSmsAsync(action.phoneNumber, body);
       setActivityCard({
-        id: `confirm-${Date.now()}`,
+        id: `sms-send-${Date.now()}`,
         kind: 'notice',
-        title: strings.home.notices.confirmPreviewTitle,
-        message:
-          action.kind === 'call'
-            ? strings.home.notices.confirmCallDone
-            : strings.home.notices.confirmWhatsappDone,
+        title: outcome.sent
+          ? 'SMS sent'
+          : outcome.openedComposer
+            ? 'SMS app opened'
+            : 'Could not send SMS',
+        message: outcome.sent
+          ? `Sent to ${action.contactName}: “${body}”`
+          : outcome.openedComposer
+            ? hasSendPerm
+              ? `Please tap Send in your SMS app for ${action.contactName}.`
+              : `SMS permission was off — tap Send in your SMS app for ${action.contactName}.`
+            : `Unable to send SMS to ${action.contactName}.`,
       });
     },
     [strings.home.notices]
@@ -1019,7 +1177,9 @@ export function HomeScreen({
         action={confirmAction}
         strings={strings.confirmSheet}
         onCancel={handleCancelAction}
-        onConfirm={handleConfirmAction}
+        onConfirm={(action) => {
+          void handleConfirmAction(action);
+        }}
       />
 
       {/* Settings sheet */}
