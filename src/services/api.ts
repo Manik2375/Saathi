@@ -231,6 +231,54 @@ export async function answerVoiceWithSms(params: {
   }
 }
 
+export interface DocumentApiResponse {
+  extractedText: string;
+  answer: string;
+  audioUrl: string | null;
+}
+
+export function sendDocumentToBackend(
+  fileUri: string,
+  serverUrl: string,
+  languageCode = 'hi-IN',
+  mimeType = 'image/jpeg'
+): Promise<DocumentApiResponse> {
+  const baseUrl = normalizeServerUrl(serverUrl);
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${baseUrl}/api/document`);
+    xhr.timeout = 60000;
+
+    xhr.onload = () => {
+      let payload: { extractedText?: string; answer?: string; audioUrl?: string | null; error?: string } | null = null;
+      try { payload = JSON.parse(xhr.responseText); } catch { payload = null; }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const rawAudioUrl = typeof payload?.audioUrl === 'string' ? payload.audioUrl : null;
+        const resolvedAudioUrl = rawAudioUrl
+          ? /^https?:\/\//i.test(rawAudioUrl) ? rawAudioUrl : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
+          : null;
+        resolve({
+          extractedText: typeof payload?.extractedText === 'string' ? payload.extractedText : '',
+          answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
+          audioUrl: resolvedAudioUrl,
+        });
+        return;
+      }
+      reject(new Error(payload?.error ?? `Server error ${xhr.status}`));
+    };
+
+    xhr.onerror = () => reject(new Error(`Could not connect to ${baseUrl}`));
+    xhr.ontimeout = () => reject(new Error('Request timed out'));
+
+    const formData = new FormData();
+    formData.append('file', { uri: fileUri, name: 'document', type: mimeType } as unknown as Blob);
+    formData.append('languageCode', languageCode);
+    xhr.send(formData);
+  });
+}
+
 export interface VoiceWithContextResponse {
   answer: string;
   audioUrl: string | null;
