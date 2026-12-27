@@ -1,5 +1,6 @@
 import axios from "axios";
 import dotenv from "dotenv";
+import { classifyIntentWithPrism } from "./prism.js";
 dotenv.config();
 
 const API_KEY = process.env.SARVAM_API_KEY;
@@ -25,6 +26,99 @@ export interface AssistantIntentResult {
   messageDraft?: string;
 }
 
+async function extractSmsSearchTerms(userMessage: string): Promise<string[]> {
+  const prompt = `Extract 2 to 6 short English lowercase keywords to search an Indian phone's SMS inbox for this request.
+Return ONLY valid JSON:
+{"searchTerms": ["keyword1", "keyword2"]}
+
+User said: "${userMessage}"`;
+
+  try {
+    const raw = await callChat(
+      [
+        {
+          role: "system",
+          content: "You extract SMS search keywords as strict JSON only.",
+        },
+        { role: "user", content: prompt },
+      ],
+      60,
+      0
+    );
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return [];
+    const parsed = JSON.parse(jsonMatch[0]) as { searchTerms?: unknown };
+    return Array.isArray(parsed.searchTerms)
+      ? parsed.searchTerms
+          .filter((item): item is string => typeof item === "string" && item.trim().length >= 2)
+          .map((item) => item.trim().toLowerCase())
+          .slice(0, 8)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+async function extractActionDetails(
+  userMessage: string,
+  intent: "call" | "message"
+): Promise<{ contactQuery: string; searchTerms: string[]; messageDraft: string }> {
+  const prompt = `Extract the details for a "${intent}" request:
+- "contactQuery": the person's name/relation as spoken.
+- "searchTerms": English/Latin transliterated variations of that name (for example "प्रिया" -> ["priya"], "रोहन" -> ["rohan"]) so Android contacts can match Latin names.
+- "messageDraft": ${
+    intent === "message"
+      ? `the short message the user asked to send (leave "" if they asked to send details from the active document so it can be generated from the document).`
+      : `always "" for call.`
+  }
+
+Return ONLY valid JSON:
+{"contactQuery":"","searchTerms":[],"messageDraft":""}
+
+User said: "${userMessage}"`;
+
+  try {
+    const raw = await callChat(
+      [
+        {
+          role: "system",
+          content: "You extract contact and message fields as strict JSON only.",
+        },
+        { role: "user", content: prompt },
+      ],
+      120,
+      0
+    );
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return { contactQuery: "", searchTerms: [], messageDraft: "" };
+    }
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      contactQuery?: unknown;
+      searchTerms?: unknown;
+      messageDraft?: unknown;
+    };
+    const contactQuery =
+      typeof parsed.contactQuery === "string" ? parsed.contactQuery.trim() : "";
+    const terms = Array.isArray(parsed.searchTerms)
+      ? parsed.searchTerms
+          .filter((item): item is string => typeof item === "string" && item.trim().length >= 1)
+          .map((item) => item.trim().toLowerCase())
+          .slice(0, 8)
+      : [];
+    const messageDraft =
+      typeof parsed.messageDraft === "string" ? parsed.messageDraft.trim() : "";
+
+    return {
+      contactQuery,
+      searchTerms: terms.length > 0 ? terms : contactQuery ? [contactQuery.toLowerCase()] : [],
+      messageDraft,
+    };
+  } catch {
+    return { contactQuery: "", searchTerms: [], messageDraft: "" };
+  }
+}
+
 export async function detectAssistantIntent(
   userMessage: string,
   hasActiveDocument: boolean
@@ -33,6 +127,47 @@ export async function detectAssistantIntent(
   if (!text) {
     return { intent: "chat", searchTerms: [] };
   }
+
+  try {
+    const prism = await classifyIntentWithPrism(text, hasActiveDocument);
+    console.log(
+      `Prism intent: ${prism.intent} (${prism.confidence.toFixed(2)}) | channel=${prism.channel} (wa=${prism.whatsappProbability.toFixed(2)}) | ${prism.latencyMs}ms`
+    );
+
+    if (prism.intent === "chat") {
+      return { intent: "chat", searchTerms: [] };
+    }
+
+    if (prism.intent === "sms_lookup") {
+      const searchTerms = await extractSmsSearchTerms(text);
+      return { intent: "sms_lookup", searchTerms };
+    }
+
+    const details = await extractActionDetails(text, prism.intent);
+    if (!details.contactQuery) {
+      return { intent: "chat", searchTerms: [] };
+    }
+
+    return {
+      intent: prism.intent,
+      contactQuery: details.contactQuery,
+      searchTerms: details.searchTerms,
+      channel: prism.channel,
+      messageDraft: details.messageDraft,
+    };
+  } catch (err: any) {
+    console.warn(
+      "Prism unavailable, falling back to sarvam-105b intent:",
+      err?.response?.data || err?.message
+    );
+    return detectAssistantIntentWithLlm(text, hasActiveDocument);
+  }
+}
+
+async function detectAssistantIntentWithLlm(
+  text: string,
+  hasActiveDocument: boolean
+): Promise<AssistantIntentResult> {
 
   const prompt = `Classify the user's voice request into ONE intent:
 - "call": User wants to place a phone call to a person (e.g. "Call Priya", "प्रिया को कॉल करो", "Ring Mom").

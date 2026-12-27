@@ -53,7 +53,7 @@ The server listens on `0.0.0.0:3000`. Make sure your phone and laptop are on the
 
 ### Backend endpoints
 - `GET /health` — connectivity check
-- `POST /api/voice` — audio transcription (`saaras:v3`), intent detection, chat/call/message/document handling (`sarvam-105b-conversations`), and speech output (`bulbul:v4-flash`)
+- `POST /api/voice` — audio transcription (`saaras:v3`), fast intent routing (`sarvam-prism`), chat/call/message/document handling (`sarvam-105b-conversations`), and speech output (`bulbul:v4-flash`)
 - `POST /api/voice/answer-with-sms` — answers an SMS-related voice query using selected messages sent on demand
 - `POST /api/document` — async Sarvam Document AI OCR + spoken ready prompt
 - `POST /api/sms` — summarizes recent bill-related SMS messages
