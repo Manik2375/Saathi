@@ -64,6 +64,34 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
     greeting: 'ನಮಸ್ಕಾರ',
     subtitle: 'ದೈನಂದಿನ ಕೆಲಸಗಳಿಗೆ ನಿಮ್ಮ ಧ್ವನಿ ಸಾಥಿ',
   },
+  {
+    code: 'ml',
+    nativeName: 'മലയാളം',
+    englishName: 'Malayalam',
+    greeting: 'നമസ്കാരം',
+    subtitle: 'നിത്യജീവിതത്തിലെ സഹായത്തിനുള്ള ശബ്ദ കൂട്ടുകാരൻ',
+  },
+  {
+    code: 'gu',
+    nativeName: 'ગુજરાતી',
+    englishName: 'Gujarati',
+    greeting: 'નમસ્તે',
+    subtitle: 'રોજબરોજના કામ માટે તમારો અવાજ સાથી',
+  },
+  {
+    code: 'pa',
+    nativeName: 'ਪੰਜਾਬੀ',
+    englishName: 'Punjabi',
+    greeting: 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ',
+    subtitle: 'ਰੋਜ਼ਾਨਾ ਕੰਮਾਂ ਲਈ ਤੁਹਾਡਾ ਆਵਾਜ਼ ਸਾਥੀ',
+  },
+  {
+    code: 'od',
+    nativeName: 'ଓଡ଼ିଆ',
+    englishName: 'Odia',
+    greeting: 'ନମସ୍କାର',
+    subtitle: 'ଦୈନନ୍ଦିନ କାମ ପାଇଁ ଆପଣଙ୍କ ସ୍ୱର ସାଥୀ',
+  },
 ];
 
 export const PERMISSION_ITEMS: PermissionItem[] = [

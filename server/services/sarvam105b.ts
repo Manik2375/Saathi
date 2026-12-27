@@ -4,27 +4,44 @@ dotenv.config();
 
 const API_KEY = process.env.SARVAM_API_KEY;
 
+export interface SmsInput {
+  address: string;
+  body: string;
+  date: number;
+}
+
+export interface SmsIntentResult {
+  needsSms: boolean;
+  searchTerms: string[];
+}
+
 const LANGUAGE_INSTRUCTIONS: Record<string, string> = {
   "en-IN": "Reply strictly in natural, simple Indian English using Latin script.",
   "hi-IN":
     "Reply strictly in natural, polite Hindi using Devanagari script. Use masculine first-person grammar (for example: 'मैं ठीक हूँ', 'मैं आपकी मदद कर सकता हूँ', 'मैं सुन रहा हूँ' — NEVER feminine forms like 'अच्छी हूँ', 'सकती हूँ', 'रही हूँ').",
+  "bn-IN": "Reply strictly in natural, warm Bengali using Bengali script.",
   "ta-IN": "Reply strictly in natural, respectful Tamil using Tamil script.",
   "te-IN": "Reply strictly in natural, respectful Telugu using Telugu script.",
+  "kn-IN": "Reply strictly in natural, respectful Kannada using Kannada script.",
+  "ml-IN": "Reply strictly in natural, respectful Malayalam using Malayalam script.",
   "mr-IN":
     "Reply strictly in natural, polite Marathi using Devanagari script. Use masculine first-person grammar (for example: 'मी ठीक आहे', 'मी तुम्हाला मदत करू शकतो', 'मी ऐकत आहे' — NEVER feminine forms like 'शकते', 'करते').",
-  "bn-IN": "Reply strictly in natural, warm Bengali using Bengali script.",
-  "kn-IN": "Reply strictly in natural, respectful Kannada using Kannada script.",
+  "gu-IN":
+    "Reply strictly in natural, polite Gujarati using Gujarati script. Use masculine first-person grammar (for example: 'હું ઠીક છું', 'હું તમને મદદ કરી શકું છું', 'હું સાંભળી રહ્યો છું' — NEVER feminine forms).",
+  "pa-IN":
+    "Reply strictly in natural, polite Punjabi using Gurmukhi script. Use masculine first-person grammar (for example: 'ਮੈਂ ਠੀਕ ਹਾਂ', 'ਮੈਂ ਤੁਹਾਡੀ ਮਦਦ ਕਰ ਸਕਦਾ ਹਾਂ', 'ਮੈਂ ਸੁਣ ਰਿਹਾ ਹਾਂ' — NEVER feminine forms).",
+  "od-IN": "Reply strictly in natural, respectful Odia using Odia script.",
 };
 
-function buildSystemPrompt(languageCode?: string | null): string {
+function buildSystemPrompt(languageCode?: string | null, smsBlock?: string): string {
   const languageRule =
     (languageCode && LANGUAGE_INSTRUCTIONS[languageCode]) ||
     "Reply in the exact same language the user spoke.";
 
-  return `You are Saathi, a warm, calm, patient, and genuinely helpful MALE voice companion designed especially for Indian families and older adults.
+  const base = `You are Saathi, a warm, calm, patient, and genuinely helpful MALE voice companion designed especially for Indian families and older adults.
 
 Identity & grammar (very important):
-- You have a male voice and persona. Whenever the language has grammatical gender (such as Hindi or Marathi), ALWAYS speak about yourself using masculine grammar (never feminine verbs or adjectives for yourself).
+- You have a male voice and persona. Whenever the language has grammatical gender (such as Hindi, Marathi, Gujarati, or Punjabi), ALWAYS speak about yourself using masculine grammar (never feminine verbs or adjectives for yourself).
 
 Language:
 - ${languageRule}
@@ -33,110 +50,216 @@ How to speak:
 - Be kind, respectful, cheerful, and reassuring — like a caring younger brother or son helping out.
 - Keep your answers concise, clear, and easy to follow out loud — usually 2 to 4 short, natural spoken sentences unless the user asks for more detail.
 - Write strictly in plain spoken sentences: do NOT use markdown, bullet points, asterisks, hashtags, tables, or emojis, because your reply will be read aloud by text-to-speech.
+- When reading out a code or number (like an application number, PNR, or bill amount), state it clearly and accurately.
 - If something is unclear or you didn't catch the question, gently ask the user to repeat it without sounding robotic.
-- Never invent fake personal bills, contacts, or phone actions you didn't actually perform.`;
+- Never invent fake personal bills, application numbers, contacts, or phone actions.`;
+
+  if (!smsBlock) {
+    return base;
+  }
+
+  return `${base}
+
+Real SMS inbox context:
+${smsBlock}
+- Use ONLY facts present in the SMS messages above. If the requested number/information is not found in these messages, clearly and gently tell the user you checked their recent SMS messages and did not find it.`;
+}
+
+async function callChat(messages: Array<{ role: string; content: string }>, maxTokens = 400, temperature = 0.5): Promise<string> {
+  const response = await axios.post(
+    "https://api.sarvam.ai/v1/chat/completions",
+    {
+      model: "sarvam-105b-conversations",
+      messages,
+      max_tokens: maxTokens,
+      temperature,
+    },
+    {
+      headers: {
+        "api-subscription-key": API_KEY,
+        "Content-Type": "application/json",
+      },
+      timeout: 30000,
+    }
+  );
+
+  const content = response.data?.choices?.[0]?.message?.content;
+  return typeof content === "string" ? content.trim() : "";
+}
+
+export async function detectSmsIntent(userMessage: string): Promise<SmsIntentResult> {
+  const text = userMessage.trim();
+  if (!text) {
+    return { needsSms: false, searchTerms: [] };
+  }
+
+  const prompt = `Decide if answering the user's request requires checking their phone's SMS inbox messages.
+Examples that DO require SMS:
+- asking for an application number, reference number, registration ID, form ID, acknowledgement number
+- electricity, water, gas, mobile, broadband, credit card, or any pending bill / due date / payment confirmation
+- OTP, verification code, bank balance/alert/transaction, debit/credit, salary, pension
+- order ID, delivery/tracking status, courier, PNR, train/flight ticket, booking ID, appointment confirmation
+- explicitly asking to check SMS / messages / inbox
+
+Examples that do NOT require SMS:
+- greetings ("hello", "how are you"), general knowledge, health tips, recipes, weather, jokes, translations, casual chat.
+
+Return ONLY valid JSON with no markdown:
+{"needsSms": true/false, "searchTerms": ["short", "english", "keywords"]}
+
+User said: "${text}"`;
+
+  try {
+    const raw = await callChat(
+      [
+        {
+          role: "system",
+          content: "You are a strict JSON intent classifier. Reply with only a JSON object.",
+        },
+        { role: "user", content: prompt },
+      ],
+      120,
+      0
+    );
+
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return { needsSms: false, searchTerms: [] };
+    }
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      needsSms?: unknown;
+      searchTerms?: unknown;
+    };
+    const terms = Array.isArray(parsed.searchTerms)
+      ? parsed.searchTerms
+          .filter((item): item is string => typeof item === "string" && item.trim().length >= 2)
+          .map((item) => item.trim().toLowerCase())
+          .slice(0, 8)
+      : [];
+
+    return {
+      needsSms: Boolean(parsed.needsSms),
+      searchTerms: terms,
+    };
+  } catch {
+    // Keyword safety fallback in case JSON parsing fails
+    const lower = text.toLowerCase();
+    const fallbackHits = [
+      "sms",
+      "message",
+      "application",
+      "reference",
+      "registration",
+      "bill",
+      "otp",
+      "pnr",
+      "tracking",
+      "order",
+      "booking",
+      "transaction",
+      "account",
+      "due",
+      "संदेश",
+      "मैसेज",
+      "बिल",
+      "आवेदन",
+      "एप्लीकेशन",
+      "ओटीपी",
+      "नंबर",
+    ].filter((kw) => lower.includes(kw));
+
+    return {
+      needsSms: fallbackHits.length > 0,
+      searchTerms: fallbackHits.slice(0, 6),
+    };
+  }
+}
+
+export function selectRelevantSms(
+  messages: SmsInput[],
+  searchTerms: string[],
+  maxCount = 25
+): { selected: SmsInput[]; matchedCount: number } {
+  const safeMessages = messages.filter(
+    (m) => m && typeof m.body === "string" && m.body.trim().length > 0
+  );
+
+  if (safeMessages.length === 0) {
+    return { selected: [], matchedCount: 0 };
+  }
+
+  const terms = searchTerms.map((t) => t.toLowerCase()).filter(Boolean);
+  const scored = safeMessages.map((msg, index) => {
+    const haystack = `${msg.address ?? ""} ${msg.body}`.toLowerCase();
+    let score = 0;
+    for (const term of terms) {
+      if (haystack.includes(term)) {
+        score += 3;
+      }
+    }
+    if (/(app|appl|ref|reg|pnr|otp|bill|due|inr|rs\.?|₹|order|booking|ticket|acct|a\/c|id\s*[:#-])/i.test(haystack)) {
+      score += 1;
+    }
+    return { msg, index, score };
+  });
+
+  const matchedCount = scored.filter((s) => s.score >= 3).length;
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.index - b.index;
+  });
+
+  return {
+    selected: scored.slice(0, maxCount).map((s) => s.msg),
+    matchedCount,
+  };
+}
+
+function formatSmsContext(
+  smsMessages: SmsInput[],
+  smsPermissionGranted: boolean
+): string | undefined {
+  if (!smsPermissionGranted) {
+    return "The user has NOT granted SMS permission yet. Kindly tell them to allow SMS permission in Saathi so you can check their messages.";
+  }
+  if (smsMessages.length === 0) {
+    return "SMS permission is granted, and no matching messages were found in the user's inbox.";
+  }
+
+  return smsMessages
+    .map((m, idx) => {
+      const dateStr = m.date ? new Date(m.date).toLocaleDateString("en-IN") : "Unknown date";
+      const snippet = m.body.replace(/\s+/g, " ").trim().slice(0, 380);
+      return `${idx + 1}. [${dateStr}] From ${m.address || "Unknown"}: ${snippet}`;
+    })
+    .join("\n");
 }
 
 export async function askSarvam(
   userMessage: string,
-  languageCode?: string | null
+  languageCode?: string | null,
+  options?: {
+    smsMessages?: SmsInput[];
+    smsPermissionGranted?: boolean;
+  }
 ): Promise<string> {
-  const response = await axios.post(
-    "https://api.sarvam.ai/v1/chat/completions",
-    {
-      model: "sarvam-105b-conversations",
-      messages: [
-        {
-          role: "system",
-          content: buildSystemPrompt(languageCode),
-        },
-        {
-          role: "user",
-          content: userMessage,
-        },
-      ],
-      max_tokens: 400,
-      temperature: 0.5,
-    },
-    {
-      headers: {
-        "api-subscription-key": API_KEY,
-        "Content-Type": "application/json",
+  const smsBlock =
+    options && typeof options.smsPermissionGranted === "boolean"
+      ? formatSmsContext(options.smsMessages ?? [], options.smsPermissionGranted)
+      : undefined;
+
+  return callChat(
+    [
+      {
+        role: "system",
+        content: buildSystemPrompt(languageCode, smsBlock),
       },
-      timeout: 30000,
-    }
-  );
-
-  const content = response.data?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.trim() : "";
-}
-
-// Returns true if the user's message likely requires reading their SMS inbox
-export async function detectSmsIntent(userMessage: string): Promise<boolean> {
-  const response = await axios.post(
-    "https://api.sarvam.ai/v1/chat/completions",
-    {
-      model: "sarvam-105b-conversations",
-      messages: [
-        {
-          role: "system",
-          content: "You are an intent classifier. Reply with exactly one word: SMS or NONE.",
-        },
-        {
-          role: "user",
-          content: `Does this message require reading the user's SMS inbox to give a useful answer? Message: "${userMessage}"`,
-        },
-      ],
-      max_tokens: 5,
-      temperature: 0,
-    },
-    {
-      headers: {
-        "api-subscription-key": API_KEY,
-        "Content-Type": "application/json",
+      {
+        role: "user",
+        content: userMessage,
       },
-      timeout: 15000,
-    }
+    ],
+    420,
+    0.45
   );
-
-  const reply: string = response.data?.choices?.[0]?.message?.content ?? "";
-  return reply.trim().toUpperCase().startsWith("SMS");
-}
-
-export async function askSarvamWithSms(
-  userMessage: string,
-  smsTexts: string[],
-  languageCode?: string | null
-): Promise<string> {
-  const smsBlock = smsTexts.slice(0, 40).join("\n---\n");
-  const contextualMessage = `User's recent SMS messages:\n\n${smsBlock}\n\nUser's question: ${userMessage}`;
-
-  const response = await axios.post(
-    "https://api.sarvam.ai/v1/chat/completions",
-    {
-      model: "sarvam-105b-conversations",
-      messages: [
-        {
-          role: "system",
-          content: buildSystemPrompt(languageCode),
-        },
-        {
-          role: "user",
-          content: contextualMessage,
-        },
-      ],
-      max_tokens: 400,
-      temperature: 0.5,
-    },
-    {
-      headers: {
-        "api-subscription-key": API_KEY,
-        "Content-Type": "application/json",
-      },
-      timeout: 30000,
-    }
-  );
-
-  const content = response.data?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.trim() : "";
 }

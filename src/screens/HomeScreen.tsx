@@ -48,11 +48,12 @@ import { TranscriptCard } from '../components/TranscriptCard';
 import { VoiceMicButton } from '../components/VoiceMicButton';
 import { getStrings } from '../i18n/strings';
 import {
+  answerVoiceWithSms,
   checkServerHealth,
   DEFAULT_SERVER_URL,
   loadServerUrl,
   saveServerUrl,
-  sendVoiceWithContext,
+  sendSmsToBackend,
   uploadVoiceAudio,
 } from '../services/api';
 import {
@@ -121,6 +122,7 @@ export function HomeScreen({
   const [serverStatus, setServerStatus] = useState<'idle' | 'checking' | 'online' | 'offline'>('idle');
 
   const [isSending, setIsSending] = useState(false);
+  const [isCheckingSms, setIsCheckingSms] = useState(false);
   const [activityCard, setActivityCard] = useState<ActivityCardData | null>(null);
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<PendingAction | null>(null);
@@ -220,32 +222,36 @@ export function HomeScreen({
   const sendClipToServer = useCallback(
     async (uri: string, durationMillis: number) => {
       setIsSending(true);
+      setIsCheckingSms(false);
       try {
         const result = await uploadVoiceAudio(uri, serverUrl, languageCode);
 
-        // LLM decided it needs SMS to answer
-        if (result.action === 'readSms') {
-          const granted = await getSmsPermissionAsync() ||
-            await requestSmsPermissionAsync({
-              title: strings.permissions.smsDialog.title,
-              message: strings.permissions.smsDialog.message,
-              buttonPositive: strings.permissions.smsDialog.allow,
-              buttonNegative: strings.permissions.smsDialog.cancel,
-            });
+        // LLM detected the user is asking for info that may be in SMS (e.g. application number, bill, PNR)
+        if ((result.needsSms || result.action === 'readSms') && result.transcript) {
+          setIsCheckingSms(true);
+          const alreadyGranted = await getSmsPermissionAsync();
+          const granted = alreadyGranted
+            ? true
+            : await requestSmsPermissionAsync({
+                title: strings.permissions.smsDialog.title,
+                message: strings.permissions.smsDialog.message,
+                buttonPositive: strings.permissions.smsDialog.allow,
+                buttonNegative: strings.permissions.smsDialog.cancel,
+              });
 
-          if (!granted) {
-            setActivityCard({
-              id: `sms-perm-${Date.now()}`,
-              kind: 'notice',
-              title: strings.home.notices.smsPermTitle,
-              message: strings.home.notices.smsPermBody,
-            });
-            return;
-          }
-
-          const inbox = await readSmsInboxAsync(50);
-          const smsTexts = inbox.map((s) => s.body).filter(Boolean);
-          const ctxResult = await sendVoiceWithContext(result.transcript, smsTexts, serverUrl, languageCode ?? 'hi-IN');
+          const inbox = granted ? await readSmsInboxAsync(100) : [];
+          const ctxResult = await answerVoiceWithSms({
+            serverUrl,
+            transcript: result.transcript,
+            languageCode: result.languageCode ?? languageCode,
+            searchTerms: result.searchTerms ?? [],
+            smsMessages: inbox.map((s) => ({
+              address: s.address,
+              body: s.body,
+              date: s.date,
+            })),
+            smsPermissionGranted: granted,
+          });
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setReplyAudioUrl(ctxResult.audioUrl);
           setActivityCard({
@@ -254,6 +260,8 @@ export function HomeScreen({
             transcript: result.transcript,
             answer: ctxResult.answer,
             audioUrl: ctxResult.audioUrl,
+            usedSms: true,
+            matchedSmsCount: ctxResult.matchedSmsCount,
             durationMillis,
             uri,
           });
@@ -270,6 +278,8 @@ export function HomeScreen({
           transcript: result.transcript,
           answer: result.answer,
           audioUrl: result.audioUrl,
+          usedSms: result.usedSms,
+          matchedSmsCount: result.matchedSmsCount,
           durationMillis,
           uri,
         });
@@ -287,10 +297,11 @@ export function HomeScreen({
           errorMessage: err instanceof Error ? err.message : 'Server unreachable.',
         });
       } finally {
+        setIsCheckingSms(false);
         setIsSending(false);
       }
     },
-    [languageCode, playReplyAudio, serverUrl, strings.home.notices, strings.permissions.smsDialog]
+    [languageCode, playReplyAudio, serverUrl, strings.permissions.smsDialog]
   );
 
   const handleTestServer = useCallback(async () => {
@@ -519,8 +530,8 @@ export function HomeScreen({
       });
 
       if (result.audioUrl) {
-        setLastClipUri(result.audioUrl);
-        setShouldAutoPlay(true);
+        setReplyAudioUrl(result.audioUrl);
+        void playReplyAudio(result.audioUrl);
       }
     } catch (err) {
       setActivityCard({
@@ -644,9 +655,11 @@ export function HomeScreen({
     ? strings.home.statusPlaying
     : assistantState === 'listening'
       ? strings.home.statusListening
-      : assistantState === 'thinking'
-        ? strings.home.statusSaving
-        : strings.home.statusIdle;
+      : isCheckingSms
+        ? strings.home.statusCheckingSms
+        : assistantState === 'thinking'
+          ? strings.home.statusSaving
+          : strings.home.statusIdle;
   const showCard = activityCard !== null && !isListening;
 
   return (
@@ -1219,14 +1232,18 @@ const styles = StyleSheet.create({
   },
   quickPill: {
     flex: 1,
-    minHeight: 68,
+    minHeight: 72,
     paddingHorizontal: spacing.md,
+    paddingVertical: 10,
     ...shadows.card,
   },
   quickPillText: {
     fontSize: 18,
-    lineHeight: 23,
+    lineHeight: 29,
     fontWeight: '600',
+    paddingTop: 3,
+    paddingBottom: 2,
+    includeFontPadding: true,
   },
   modalOverlay: {
     flex: 1,

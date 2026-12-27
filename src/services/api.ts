@@ -5,12 +5,22 @@ const SERVER_URL_KEY = '@saathi/server_url';
 // Default points to the dev laptop's LAN IP so a physical phone on the same Wi-Fi connects immediately.
 export const DEFAULT_SERVER_URL = 'http://192.168.1.8:3000';
 
+export interface SmsPayloadItem {
+  address: string;
+  body: string;
+  date: number;
+}
+
 export interface VoiceApiResponse {
   transcript: string;
   answer: string;
   audioUrl: string | null;
   languageCode: string | null;
   action?: 'readSms' | null;
+  needsSms?: boolean;
+  searchTerms?: string[];
+  usedSms?: boolean;
+  matchedSmsCount?: number;
 }
 
 export function normalizeServerUrl(url: string): string {
@@ -102,6 +112,17 @@ export function uploadVoiceAudio(
           audioUrl: resolvedAudioUrl,
           languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
           action: (payload as { action?: string })?.action === 'readSms' ? 'readSms' : null,
+          needsSms: Boolean((payload as { needsSms?: unknown })?.needsSms),
+          searchTerms: Array.isArray((payload as { searchTerms?: unknown })?.searchTerms)
+            ? ((payload as { searchTerms?: unknown[] }).searchTerms ?? []).filter(
+                (t): t is string => typeof t === 'string'
+              )
+            : [],
+          usedSms: Boolean((payload as { usedSms?: unknown })?.usedSms),
+          matchedSmsCount:
+            typeof (payload as { matchedSmsCount?: unknown })?.matchedSmsCount === 'number'
+              ? (payload as { matchedSmsCount: number }).matchedSmsCount
+              : undefined,
         });
         return;
       }
@@ -135,6 +156,79 @@ export function uploadVoiceAudio(
 
     xhr.send(formData);
   });
+}
+
+export async function answerVoiceWithSms(params: {
+  serverUrl: string;
+  transcript: string;
+  languageCode?: string | null;
+  searchTerms: string[];
+  smsMessages: SmsPayloadItem[];
+  smsPermissionGranted: boolean;
+}): Promise<VoiceApiResponse> {
+  const baseUrl = normalizeServerUrl(params.serverUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/voice/answer-with-sms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        transcript: params.transcript,
+        languageCode: params.languageCode,
+        searchTerms: params.searchTerms,
+        smsMessages: params.smsMessages,
+        smsPermissionGranted: params.smsPermissionGranted,
+      }),
+      signal: controller.signal,
+    });
+
+    const payload = (await res.json().catch(() => null)) as {
+      transcript?: string;
+      answer?: string;
+      audioUrl?: string | null;
+      languageCode?: string | null;
+      usedSms?: boolean;
+      matchedSmsCount?: number;
+      error?: string;
+      details?: unknown;
+    } | null;
+
+    if (!res.ok) {
+      const detailText =
+        typeof payload?.details === 'string'
+          ? payload.details
+          : payload?.details
+            ? JSON.stringify(payload.details)
+            : payload?.error ?? `HTTP ${res.status}`;
+      throw new Error(detailText);
+    }
+
+    const rawAudioUrl = typeof payload?.audioUrl === 'string' ? payload.audioUrl : null;
+    const resolvedAudioUrl = rawAudioUrl
+      ? /^https?:\/\//i.test(rawAudioUrl)
+        ? rawAudioUrl
+        : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
+      : null;
+
+    return {
+      transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
+      answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
+      audioUrl: resolvedAudioUrl,
+      languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
+      usedSms: Boolean(payload?.usedSms),
+      matchedSmsCount:
+        typeof payload?.matchedSmsCount === 'number' ? payload.matchedSmsCount : undefined,
+    };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Request timed out while checking SMS.');
+    }
+    throw err instanceof Error ? err : new Error('Failed to check SMS messages.');
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export interface VoiceWithContextResponse {

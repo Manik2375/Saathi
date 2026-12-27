@@ -30,6 +30,10 @@ const SHORT_TO_BCP47: Record<string, string> = {
     te: "te-IN",
     mr: "mr-IN",
     kn: "kn-IN",
+    ml: "ml-IN",
+    gu: "gu-IN",
+    pa: "pa-IN",
+    od: "od-IN",
 }
 
 export function resolveTtsLanguage(code?: string | null): string {
@@ -66,7 +70,8 @@ export async function synthesizeSpeech(
             target_language_code: targetLanguage,
             model: TTS_MODEL,
             speaker: TTS_MALE_SPEAKER,
-            pace: 0.95,
+            pace: 1.08,
+            pitch: 0.2,
             speech_sample_rate: 22050,
             enable_preprocessing: true,
             output_audio_codec: "mp3",

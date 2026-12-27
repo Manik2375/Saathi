@@ -4,7 +4,12 @@ import dotenv from "dotenv"
 import fs from "fs"
 import crypto from "crypto"
 import { transcribeAudio } from "./services/saras.js"
-import { askSarvam, askSarvamWithSms, detectSmsIntent } from "./services/sarvam105b.js"
+import {
+    askSarvam,
+    detectSmsIntent,
+    selectRelevantSms,
+    type SmsInput,
+} from "./services/sarvam105b.js"
 import { synthesizeSpeech, resolveTtsLanguage } from "./services/tts.js"
 
 dotenv.config()
@@ -42,7 +47,39 @@ function pruneAudioStore() {
     }
 }
 
-app.use(express.json())
+async function generateAndStoreAudio(answer: string, targetLang: string) {
+    let audioUrl: string | null = null
+    let ttsModel: string | null = null
+    let speaker: string | null = null
+    let ttsError: string | null = null
+
+    if (answer) {
+        try {
+            console.log("Synthesizing TTS...", targetLang)
+            const speech = await synthesizeSpeech(answer, targetLang)
+            pruneAudioStore()
+            const id = crypto.randomUUID()
+            audioStore.set(id, {
+                buffer: speech.audioBuffer,
+                mimeType: speech.mimeType,
+                createdAt: Date.now(),
+            })
+            audioUrl = `/api/audio/${id}`
+            ttsModel = speech.model
+            speaker = speech.speaker
+            console.log(
+                `TTS ready: ${audioUrl} (${speech.audioBuffer.length} bytes, ${speech.model}, ${speech.speaker})`
+            )
+        } catch (err: any) {
+            console.error("TTS Error:", err?.response?.data || err.message)
+            ttsError = err?.response?.data?.error?.message || err.message || "TTS failed"
+        }
+    }
+
+    return { audioUrl, ttsModel, speaker, ttsError }
+}
+
+app.use(express.json({ limit: "2mb" }))
 
 app.get("/health", (_req, res) => {
     res.json({ status: "Saathi backend is running" })
@@ -96,21 +133,21 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
                 answer: "",
                 audioUrl: null,
                 languageCode: targetLang,
+                needsSms: false,
+                usedSms: false,
             })
             return
         }
 
-        // Intent check: does this need SMS inbox to answer?
-        const needsSms = await detectSmsIntent(transcript)
-        console.log("Needs SMS:", needsSms)
+        const smsIntent = await detectSmsIntent(transcript)
+        console.log("SMS intent:", smsIntent)
 
-        if (needsSms) {
+        if (smsIntent.needsSms) {
             res.json({
+                needsSms: true,
                 transcript,
-                answer: "",
-                audioUrl: null,
+                searchTerms: smsIntent.searchTerms,
                 languageCode: targetLang,
-                action: "readSms",
             })
             return
         }
@@ -119,40 +156,15 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         const answer = await askSarvam(transcript, targetLang)
         console.log("Answer:", answer)
 
-        let audioUrl: string | null = null
-        let ttsModel: string | null = null
-        let speaker: string | null = null
-        let ttsError: string | null = null
-
-        if (answer) {
-            try {
-                console.log("Synthesizing TTS...", targetLang)
-                const speech = await synthesizeSpeech(answer, targetLang)
-                pruneAudioStore()
-                const id = crypto.randomUUID()
-                audioStore.set(id, {
-                    buffer: speech.audioBuffer,
-                    mimeType: speech.mimeType,
-                    createdAt: Date.now(),
-                })
-                audioUrl = `/api/audio/${id}`
-                ttsModel = speech.model
-                speaker = speech.speaker
-                console.log(`TTS ready: ${audioUrl} (${speech.audioBuffer.length} bytes, ${speech.model}, ${speech.speaker})`)
-            } catch (err: any) {
-                console.error("TTS Error:", err?.response?.data || err.message)
-                ttsError = err?.response?.data?.error?.message || err.message || "TTS failed"
-            }
-        }
+        const tts = await generateAndStoreAudio(answer, targetLang)
 
         res.json({
+            needsSms: false,
+            usedSms: false,
             transcript,
             answer,
-            audioUrl,
             languageCode: targetLang,
-            ttsModel,
-            speaker,
-            ttsError,
+            ...tts,
         })
     } catch (err: any) {
         console.error("Error:", err?.response?.data || err.message)
@@ -161,81 +173,100 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             details: err?.response?.data || err.message,
         })
     } finally {
-        fs.unlink(audioPath, () => { })
+        fs.unlink(audioPath, () => {})
     }
 })
 
-// Called by frontend after it reads SMS on the device and sends it back
-app.post("/api/voice-with-context", async (req, res) => {
-    const transcript: string = req.body?.transcript ?? ""
-    const smsTexts: string[] = Array.isArray(req.body?.smsTexts) ? req.body.smsTexts : []
-    const languageCode: string = typeof req.body?.languageCode === "string"
-        ? resolveTtsLanguage(req.body.languageCode)
-        : "hi-IN"
+app.post("/api/voice/answer-with-sms", async (req, res) => {
+    const transcript = typeof req.body?.transcript === "string" ? req.body.transcript.trim() : ""
+    const requestedLang = typeof req.body?.languageCode === "string" ? req.body.languageCode : null
+    const targetLang = resolveTtsLanguage(requestedLang)
+    const searchTerms = Array.isArray(req.body?.searchTerms)
+        ? req.body.searchTerms.filter((t: unknown): t is string => typeof t === "string")
+        : []
+    const smsPermissionGranted = Boolean(req.body?.smsPermissionGranted)
+    const rawMessages = Array.isArray(req.body?.smsMessages)
+        ? (req.body.smsMessages as SmsInput[])
+        : []
 
     if (!transcript) {
-        res.status(400).json({ error: "No transcript provided" })
+        res.status(400).json({ error: "Missing transcript" })
         return
     }
 
     try {
-        console.log(`voice-with-context: "${transcript}" + ${smsTexts.length} SMS, lang: ${languageCode}`)
-        const answer = await askSarvamWithSms(transcript, smsTexts, languageCode)
-        console.log("Answer:", answer)
+        const { selected, matchedCount } = selectRelevantSms(rawMessages, searchTerms, 25)
+        console.log(
+            `Answering with SMS | lang=${targetLang} | perm=${smsPermissionGranted} | inbox=${rawMessages.length} | sent=${selected.length} | matched=${matchedCount}`
+        )
 
-        let audioUrl: string | null = null
-        if (answer) {
-            const speech = await synthesizeSpeech(answer, languageCode)
-            pruneAudioStore()
-            const id = crypto.randomUUID()
-            audioStore.set(id, { buffer: speech.audioBuffer, mimeType: speech.mimeType, createdAt: Date.now() })
-            audioUrl = `/api/audio/${id}`
-        }
+        const answer = await askSarvam(transcript, targetLang, {
+            smsMessages: selected,
+            smsPermissionGranted,
+        })
+        console.log("Answer (SMS):", answer)
 
-        res.json({ answer, audioUrl, languageCode })
+        const tts = await generateAndStoreAudio(answer, targetLang)
+
+        res.json({
+            needsSms: false,
+            usedSms: true,
+            matchedSmsCount: matchedCount,
+            transcript,
+            answer,
+            languageCode: targetLang,
+            ...tts,
+        })
     } catch (err: any) {
-        console.error("voice-with-context error:", err?.response?.data || err.message)
-        res.status(500).json({ error: err.message })
+        console.error("SMS Answer Error:", err?.response?.data || err.message)
+        res.status(500).json({
+            error: "Something went wrong",
+            details: err?.response?.data || err.message,
+        })
     }
 })
 
 app.post("/api/sms", async (req, res) => {
-    const messages: string[] = Array.isArray(req.body?.messages) ? req.body.messages : []
-    const languageCode: string = typeof req.body?.languageCode === "string"
-        ? resolveTtsLanguage(req.body.languageCode)
-        : "hi-IN"
-
-    if (messages.length === 0) {
-        res.status(400).json({ error: "No SMS messages provided" })
-        return
-    }
+    const requestedLang = typeof req.body?.languageCode === "string" ? req.body.languageCode : null
+    const targetLang = resolveTtsLanguage(requestedLang)
+    const rawList = Array.isArray(req.body?.messages) ? req.body.messages : []
+    const smsMessages: SmsInput[] = rawList
+        .map((item: unknown) => {
+            if (typeof item === "string") {
+                return { address: "SMS", body: item, date: Date.now() }
+            }
+            if (item && typeof item === "object") {
+                const obj = item as Partial<SmsInput>
+                return {
+                    address: typeof obj.address === "string" ? obj.address : "SMS",
+                    body: typeof obj.body === "string" ? obj.body : "",
+                    date: typeof obj.date === "number" ? obj.date : Date.now(),
+                }
+            }
+            return null
+        })
+        .filter((item: SmsInput | null): item is SmsInput => Boolean(item && item.body.trim()))
 
     try {
-        const smsBlock = messages.slice(0, 40).join("\n---\n")
-        const prompt = `Here are the user's recent SMS messages:\n\n${smsBlock}\n\nSummarize only the important bills, dues, recharge reminders, or bank transactions in 3 to 4 simple spoken sentences. Skip OTPs and promotional messages.`
-
-        console.log(`SMS → LLM (${messages.length} messages, lang: ${languageCode})`)
-        const answer = await askSarvam(prompt, languageCode)
-        console.log("SMS answer:", answer)
-
-        let audioUrl: string | null = null
-        if (answer) {
-            const speech = await synthesizeSpeech(answer, languageCode)
-            pruneAudioStore()
-            const id = crypto.randomUUID()
-            audioStore.set(id, {
-                buffer: speech.audioBuffer,
-                mimeType: speech.mimeType,
-                createdAt: Date.now(),
-            })
-            audioUrl = `/api/audio/${id}`
-            console.log(`SMS TTS ready: ${audioUrl}`)
-        }
-
-        res.json({ answer, audioUrl })
+        const { selected } = selectRelevantSms(
+            smsMessages,
+            ["bill", "due", "electricity", "broadband", "gas", "water", "amount", "payment"],
+            25
+        )
+        const prompt =
+            "Check these recent SMS messages and briefly summarize any pending bills, amounts, and due dates clearly. Do not invent any bill that is not in the messages."
+        const answer = await askSarvam(prompt, targetLang, {
+            smsMessages: selected,
+            smsPermissionGranted: true,
+        })
+        const tts = await generateAndStoreAudio(answer, targetLang)
+        res.json({ answer, audioUrl: tts.audioUrl, languageCode: targetLang })
     } catch (err: any) {
-        console.error("SMS route error:", err?.response?.data || err.message)
-        res.status(500).json({ error: err.message })
+        console.error("SMS Bill Error:", err?.response?.data || err.message)
+        res.status(500).json({
+            error: "Failed to summarize bills",
+            details: err?.response?.data || err.message,
+        })
     }
 })
 

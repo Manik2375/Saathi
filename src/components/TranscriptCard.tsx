@@ -57,6 +57,12 @@ export function TranscriptCard({
             <Text style={styles.label}>
               {strings.saathiReply} · {formatDuration(card.durationMillis)}
             </Text>
+            {card.usedSms ? (
+              <View style={styles.smsChip}>
+                <Feather name="message-square" size={12} color={colors.accentDeep} />
+                <Text style={styles.smsChipText}>{strings.smsCheckedBadge}</Text>
+              </View>
+            ) : null}
             {onDismiss ? (
               <Pressable
                 accessibilityRole="button"
@@ -389,6 +395,22 @@ const styles = StyleSheet.create({
   dotError: {
     backgroundColor: colors.danger,
   },
+  smsChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.accentSoft,
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  smsChipText: {
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '700',
+    color: colors.accentDeep,
+    includeFontPadding: true,
+  },
   youSaidBubble: {
     backgroundColor: colors.background,
     borderRadius: radii.md,
@@ -418,10 +440,12 @@ const styles = StyleSheet.create({
   },
   answerText: {
     fontSize: 21,
-    lineHeight: 31,
+    lineHeight: 34,
     fontWeight: '500',
     color: colors.textPrimary,
     letterSpacing: -0.2,
+    includeFontPadding: true,
+    paddingTop: 2,
   },
   replyControlsRow: {
     flexDirection: 'row',
@@ -504,10 +528,13 @@ const styles = StyleSheet.create({
     ...typography.label,
     flex: 1,
     fontSize: 14,
+    lineHeight: 22,
     fontWeight: '700',
     color: colors.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.7,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   closeBtn: {
     width: 36,
@@ -586,7 +613,10 @@ const styles = StyleSheet.create({
   },
   bodyText: {
     ...typography.body,
+    lineHeight: 30,
     color: colors.textPrimary,
+    includeFontPadding: true,
+    paddingTop: 2,
   },
   actionButton: {
     marginTop: spacing.lg,

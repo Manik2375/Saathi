@@ -145,8 +145,12 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.button,
+    lineHeight: 30,
     textAlign: 'center',
     flexShrink: 1,
+    paddingTop: 2,
+    paddingBottom: 2,
+    includeFontPadding: true,
   },
   primaryLabel: {
     color: colors.white,

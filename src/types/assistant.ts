@@ -1,6 +1,17 @@
 export type ScreenName = 'welcome' | 'language' | 'permissions' | 'home' | 'dev';
 
-export type LanguageCode = 'hi' | 'en' | 'ta' | 'te' | 'mr' | 'bn' | 'kn';
+export type LanguageCode =
+  | 'hi'
+  | 'en'
+  | 'bn'
+  | 'ta'
+  | 'te'
+  | 'kn'
+  | 'ml'
+  | 'mr'
+  | 'gu'
+  | 'pa'
+  | 'od';
 
 export interface LanguageOption {
   code: LanguageCode;
@@ -47,6 +58,8 @@ export type ActivityCardData =
     transcript: string;
     answer: string;
     audioUrl?: string | null;
+    usedSms?: boolean;
+    matchedSmsCount?: number;
     durationMillis: number;
     uri: string;
   }
