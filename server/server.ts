@@ -150,6 +150,46 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
     }
 })
 
+app.post("/api/sms", async (req, res) => {
+    const messages: string[] = Array.isArray(req.body?.messages) ? req.body.messages : []
+    const languageCode: string = typeof req.body?.languageCode === "string"
+        ? resolveTtsLanguage(req.body.languageCode)
+        : "hi-IN"
+
+    if (messages.length === 0) {
+        res.status(400).json({ error: "No SMS messages provided" })
+        return
+    }
+
+    try {
+        const smsBlock = messages.slice(0, 40).join("\n---\n")
+        const prompt = `Here are the user's recent SMS messages:\n\n${smsBlock}\n\nSummarize only the important bills, dues, recharge reminders, or bank transactions in 3 to 4 simple spoken sentences. Skip OTPs and promotional messages.`
+
+        console.log(`SMS → LLM (${messages.length} messages, lang: ${languageCode})`)
+        const answer = await askSarvam(prompt, languageCode)
+        console.log("SMS answer:", answer)
+
+        let audioUrl: string | null = null
+        if (answer) {
+            const speech = await synthesizeSpeech(answer, languageCode)
+            pruneAudioStore()
+            const id = crypto.randomUUID()
+            audioStore.set(id, {
+                buffer: speech.audioBuffer,
+                mimeType: speech.mimeType,
+                createdAt: Date.now(),
+            })
+            audioUrl = `/api/audio/${id}`
+            console.log(`SMS TTS ready: ${audioUrl}`)
+        }
+
+        res.json({ answer, audioUrl })
+    } catch (err: any) {
+        console.error("SMS route error:", err?.response?.data || err.message)
+        res.status(500).json({ error: err.message })
+    }
+})
+
 app.listen(PORT, "0.0.0.0", () => {
     console.log(`Saathi server running on http://0.0.0.0:${PORT}`)
 })

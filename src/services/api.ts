@@ -134,3 +134,45 @@ export function uploadVoiceAudio(
     xhr.send(formData);
   });
 }
+
+export interface SmsApiResponse {
+  answer: string;
+  audioUrl: string | null;
+}
+
+export async function sendSmsToBackend(
+  messages: string[],
+  serverUrl: string,
+  languageCode = 'hi-IN'
+): Promise<SmsApiResponse> {
+  const baseUrl = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/sms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, languageCode }),
+      signal: controller.signal,
+    });
+
+    const payload = await res.json() as { answer?: string; audioUrl?: string | null; error?: string };
+
+    if (!res.ok) throw new Error(payload.error ?? `Server error ${res.status}`);
+
+    const rawAudioUrl = typeof payload.audioUrl === 'string' ? payload.audioUrl : null;
+    const resolvedAudioUrl = rawAudioUrl
+      ? /^https?:\/\//i.test(rawAudioUrl)
+        ? rawAudioUrl
+        : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
+      : null;
+
+    return {
+      answer: typeof payload.answer === 'string' ? payload.answer.trim() : '',
+      audioUrl: resolvedAudioUrl,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}

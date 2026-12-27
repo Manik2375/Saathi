@@ -52,6 +52,7 @@ import {
   DEFAULT_SERVER_URL,
   loadServerUrl,
   saveServerUrl,
+  sendSmsToBackend,
   uploadVoiceAudio,
 } from '../services/api';
 import {
@@ -424,6 +425,7 @@ export function HomeScreen({
     if (isPlayingBack) {
       player.pause();
     }
+
     const alreadyGranted = await getSmsPermissionAsync();
     const granted = alreadyGranted
       ? true
@@ -445,16 +447,52 @@ export function HomeScreen({
     }
 
     const inbox = await readSmsInboxAsync(50);
+
+    if (inbox.length === 0) {
+      setActivityCard({
+        id: `sms-empty-${Date.now()}`,
+        kind: 'notice',
+        title: strings.home.notices.smsReadyTitle,
+        message: strings.home.notices.smsReadyEmpty,
+      });
+      return;
+    }
+
+    // show thinking state while backend processes
+    setIsSending(true);
     setActivityCard({
-      id: `sms-ok-${Date.now()}`,
+      id: `sms-loading-${Date.now()}`,
       kind: 'notice',
       title: strings.home.notices.smsReadyTitle,
-      message:
-        inbox.length > 0
-          ? strings.home.notices.smsReadyCount(inbox.length)
-          : strings.home.notices.smsReadyEmpty,
+      message: strings.home.notices.smsReadyCount(inbox.length),
     });
-  }, [isPlayingBack, player, strings.home.notices, strings.permissions.smsDialog]);
+
+    try {
+      const smsTexts = inbox.map((sms) => sms.body).filter(Boolean);
+      const result = await sendSmsToBackend(smsTexts, serverUrl, languageCode ?? 'hi-IN');
+
+      setActivityCard({
+        id: `sms-answer-${Date.now()}`,
+        kind: 'notice',
+        title: strings.home.notices.smsReadyTitle,
+        message: result.answer || strings.home.notices.smsReadyCount(inbox.length),
+      });
+
+      if (result.audioUrl) {
+        setLastClipUri(result.audioUrl);
+        setShouldAutoPlay(true);
+      }
+    } catch (err) {
+      setActivityCard({
+        id: `sms-err-${Date.now()}`,
+        kind: 'notice',
+        title: strings.home.notices.smsPermTitle,
+        message: err instanceof Error ? err.message : 'Could not summarize bills.',
+      });
+    } finally {
+      setIsSending(false);
+    }
+  }, [isPlayingBack, languageCode, player, serverUrl, strings.home.notices, strings.permissions.smsDialog]);
 
   const handleTakePhoto = useCallback(async () => {
     setPhotoSheetOpen(false);
