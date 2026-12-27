@@ -109,6 +109,8 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
     const audioPath = req.file.path
     const requestedLang = typeof req.body?.languageCode === "string" ? req.body.languageCode : null
     const selectedLang = requestedLang ? resolveTtsLanguage(requestedLang) : null
+    const documentText = typeof req.body?.documentText === "string" ? req.body.documentText.trim() : ""
+    const documentName = typeof req.body?.documentName === "string" ? req.body.documentName.trim() : ""
 
     try {
         console.log(
@@ -116,7 +118,8 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             req.file.originalname,
             req.file.mimetype,
             "| Selected lang:",
-            selectedLang ?? "unknown"
+            selectedLang ?? "unknown",
+            documentText ? `| Doc attached (${documentText.length} chars)` : ""
         )
         const stt = await transcribeAudio(
             audioPath,
@@ -136,6 +139,29 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
                 languageCode: targetLang,
                 needsSms: false,
                 usedSms: false,
+                usedDocument: false,
+            })
+            return
+        }
+
+        if (documentText) {
+            console.log("Asking Sarvam LLM with active document...", targetLang, documentName)
+            const answer = await askSarvam(transcript, targetLang, {
+                documentText,
+                documentName: documentName || "Document",
+            })
+            console.log("Answer (Doc):", answer)
+
+            const tts = await generateAndStoreAudio(answer, targetLang)
+
+            res.json({
+                needsSms: false,
+                usedSms: false,
+                usedDocument: true,
+                transcript,
+                answer,
+                languageCode: targetLang,
+                ...tts,
             })
             return
         }
@@ -162,6 +188,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         res.json({
             needsSms: false,
             usedSms: false,
+            usedDocument: false,
             transcript,
             answer,
             languageCode: targetLang,
@@ -227,7 +254,21 @@ app.post("/api/voice/answer-with-sms", async (req, res) => {
     }
 })
 
-// Image/PDF → OCR → LLM → TTS
+const DOC_READY_MESSAGES: Record<string, string> = {
+    "en-IN": "I've read your document. What would you like to ask about it?",
+    "hi-IN": "मैंने आपका दस्तावेज़ पढ़ लिया है। आप इसके बारे में क्या पूछना चाहते हैं?",
+    "bn-IN": "আমি আপনার নথিটি পড়ে নিয়েছি। এ সম্পর্কে আপনি কী জানতে চান?",
+    "ta-IN": "உங்கள் ஆவಣத்தைப் படித்துவிட்டேன். இதைப் பற்றி என்ன கேட்க விரும்புகிறீர்கள்?",
+    "te-IN": "నేను మీ డాక్యుమెంట్ చదివాను. దీని గురించి మీరు ఏమి అడగాలనుకుంటున్నారు?",
+    "kn-IN": "ನಾನು ನಿಮ್ಮ ದಾಖಲೆಯನ್ನು ಓದಿದ್ದೇನೆ. ಇದರ ಬಗ್ಗೆ ನೀವು ಏನು ಕೇಳಲು ಬಯಸುತ್ತೀರಿ?",
+    "ml-IN": "ഞാൻ നിങ്ങളുടെ രേഖ വായിച്ചു. ഇതിനെക്കുറിച്ച് എന്താണ് ചോദിക്കേണ്ടത്?",
+    "mr-IN": "मी तुमचे कागदपत्र वाचले आहे. तुम्हाला याबद्दल काय विचारायचे आहे?",
+    "gu-IN": "મેં તમારો દસ્તાવેજ વાંચી લીધો છે. તમે આ વિશે શું પૂછવા માંગો છો?",
+    "pa-IN": "ਮੈਂ ਤੁਹਾਡਾ ਦਸਤਾਵੇਜ਼ ਪੜ੍ਹ ਲਿਆ ਹੈ। ਤੁਸੀਂ ਇਸ ਬਾਰੇ ਕੀ ਪੁੱਛਣਾ ਚਾਹੁੰਦੇ ਹੋ?",
+    "od-IN": "ମୁଁ ଆପଣଙ୍କ ଦସ୍ତାବିଜ୍ ପଢ଼ିସାରିଛି। ଏ ବିଷୟରେ ଆପଣ କଣ ପଚାରିବାକୁ ଚାହୁଁଛନ୍ତି?",
+}
+
+// Image/PDF → OCR → short ready prompt → TTS
 app.post("/api/document", upload.single("file"), async (req, res) => {
     if (!req.file) {
         res.status(400).json({ error: "No file sent" })
@@ -236,34 +277,35 @@ app.post("/api/document", upload.single("file"), async (req, res) => {
 
     const filePath = req.file.path
     const mimeType = req.file.mimetype || "image/jpeg"
+    const fileName = req.file.originalname || "document"
     const languageCode = typeof req.body?.languageCode === "string"
         ? resolveTtsLanguage(req.body.languageCode)
         : "hi-IN"
 
     try {
-        console.log("Document OCR...", req.file.originalname, mimeType)
-        const extractedText = await extractTextFromDocument(filePath, mimeType)
-        console.log("Extracted text:", extractedText.slice(0, 200))
+        console.log("Document OCR...", fileName, mimeType, "| lang:", languageCode)
+        const extractedText = await extractTextFromDocument(filePath, mimeType, fileName, languageCode)
+        console.log("Extracted text:", extractedText.slice(0, 220))
 
-        const prompt = `Here is the text from a document the user shared:\n\n${extractedText}\n\nExplain this document clearly and simply in 3 to 5 spoken sentences. Focus on what it means for the user, any amounts due, dates, or actions they need to take.`
+        const answer =
+            DOC_READY_MESSAGES[languageCode] ??
+            "I've read your document. What would you like to ask about it?"
+        const tts = await generateAndStoreAudio(answer, languageCode)
 
-        console.log("LLM explaining document...")
-        const answer = await askSarvam(prompt, languageCode)
-        console.log("Answer:", answer)
-
-        let audioUrl: string | null = null
-        if (answer) {
-            const speech = await synthesizeSpeech(answer, languageCode)
-            pruneAudioStore()
-            const id = crypto.randomUUID()
-            audioStore.set(id, { buffer: speech.audioBuffer, mimeType: speech.mimeType, createdAt: Date.now() })
-            audioUrl = `/api/audio/${id}`
-        }
-
-        res.json({ extractedText, answer, audioUrl })
+        res.json({
+            fileName,
+            mimeType,
+            extractedText,
+            answer,
+            audioUrl: tts.audioUrl,
+            languageCode,
+            ttsError: tts.ttsError,
+        })
     } catch (err: any) {
         console.error("Document route error:", err?.response?.data || err.message)
-        res.status(500).json({ error: err?.response?.data?.message || err.message })
+        res.status(500).json({
+            error: err?.response?.data?.error?.message || err?.response?.data?.message || err.message,
+        })
     } finally {
         fs.unlink(filePath, () => {})
     }

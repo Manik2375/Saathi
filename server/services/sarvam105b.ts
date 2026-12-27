@@ -33,12 +33,16 @@ const LANGUAGE_INSTRUCTIONS: Record<string, string> = {
   "od-IN": "Reply strictly in natural, respectful Odia using Odia script.",
 };
 
-function buildSystemPrompt(languageCode?: string | null, smsBlock?: string): string {
+function buildSystemPrompt(
+  languageCode?: string | null,
+  smsBlock?: string,
+  documentBlock?: string
+): string {
   const languageRule =
     (languageCode && LANGUAGE_INSTRUCTIONS[languageCode]) ||
     "Reply in the exact same language the user spoke.";
 
-  const base = `You are Saathi, a warm, calm, patient, and genuinely helpful MALE voice companion designed especially for Indian families and older adults.
+  let prompt = `You are Saathi, a warm, calm, patient, and genuinely helpful MALE voice companion designed especially for Indian families and older adults.
 
 Identity & grammar (very important):
 - You have a male voice and persona. Whenever the language has grammatical gender (such as Hindi, Marathi, Gujarati, or Punjabi), ALWAYS speak about yourself using masculine grammar (never feminine verbs or adjectives for yourself).
@@ -48,21 +52,29 @@ Language:
 
 How to speak:
 - Be kind, respectful, cheerful, and reassuring — like a caring younger brother or son helping out.
-- Keep your answers concise, clear, and easy to follow out loud — usually 2 to 4 short, natural spoken sentences unless the user asks for more detail.
+- Keep replies compact and direct by default: answer in 1 to 2 short, clear spoken sentences (around 15 to 30 words). Only give longer explanations if the user specifically asks for detail, full summary, or step-by-step help.
 - Write strictly in plain spoken sentences: do NOT use markdown, bullet points, asterisks, hashtags, tables, or emojis, because your reply will be read aloud by text-to-speech.
 - When reading out a code or number (like an application number, PNR, or bill amount), state it clearly and accurately.
 - If something is unclear or you didn't catch the question, gently ask the user to repeat it without sounding robotic.
 - Never invent fake personal bills, application numbers, contacts, or phone actions.`;
 
-  if (!smsBlock) {
-    return base;
+  if (documentBlock) {
+    prompt += `
+
+Active document context (extracted from the user's photo or PDF):
+${documentBlock}
+- Answer the user's question accurately using ONLY the facts in this document when relevant. If the asked detail is not present in the document, gently say you did not find it in this document.`;
   }
 
-  return `${base}
+  if (smsBlock) {
+    prompt += `
 
 Real SMS inbox context:
 ${smsBlock}
 - Use ONLY facts present in the SMS messages above. If the requested number/information is not found in these messages, clearly and gently tell the user you checked their recent SMS messages and did not find it.`;
+  }
+
+  return prompt;
 }
 
 async function callChat(messages: Array<{ role: string; content: string }>, maxTokens = 400, temperature = 0.5): Promise<string> {
@@ -241,6 +253,8 @@ export async function askSarvam(
   options?: {
     smsMessages?: SmsInput[];
     smsPermissionGranted?: boolean;
+    documentText?: string;
+    documentName?: string;
   }
 ): Promise<string> {
   const smsBlock =
@@ -248,18 +262,23 @@ export async function askSarvam(
       ? formatSmsContext(options.smsMessages ?? [], options.smsPermissionGranted)
       : undefined;
 
+  const trimmedDoc = options?.documentText?.trim();
+  const documentBlock = trimmedDoc
+    ? `Document name: ${options?.documentName || "Shared document"}\n\n${trimmedDoc.slice(0, 8000)}`
+    : undefined;
+
   return callChat(
     [
       {
         role: "system",
-        content: buildSystemPrompt(languageCode, smsBlock),
+        content: buildSystemPrompt(languageCode, smsBlock, documentBlock),
       },
       {
         role: "user",
         content: userMessage,
       },
     ],
-    420,
+    450,
     0.45
   );
 }

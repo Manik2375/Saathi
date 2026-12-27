@@ -51,6 +51,15 @@ export interface PendingAction {
   messagePreview?: string;
 }
 
+export interface ActiveDocument {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  uri?: string;
+  source: 'camera' | 'gallery' | 'share';
+  extractedText: string;
+}
+
 export type ActivityCardData =
   | {
     id: string;
@@ -59,9 +68,21 @@ export type ActivityCardData =
     answer: string;
     audioUrl?: string | null;
     usedSms?: boolean;
+    usedDocument?: boolean;
     matchedSmsCount?: number;
     durationMillis: number;
     uri: string;
+  }
+  | {
+    id: string;
+    kind: 'document';
+    fileName: string;
+    mimeType: string;
+    uri?: string;
+    source: 'camera' | 'gallery' | 'share';
+    answer: string;
+    audioUrl?: string | null;
+    extractedText: string;
   }
   | {
     id: string;

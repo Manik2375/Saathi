@@ -63,6 +63,12 @@ export function TranscriptCard({
                 <Text style={styles.smsChipText}>{strings.smsCheckedBadge}</Text>
               </View>
             ) : null}
+            {card.usedDocument ? (
+              <View style={styles.smsChip}>
+                <Feather name="file-text" size={12} color={colors.accentDeep} />
+                <Text style={styles.smsChipText}>{strings.docFromBadge}</Text>
+              </View>
+            ) : null}
             {onDismiss ? (
               <Pressable
                 accessibilityRole="button"
@@ -321,6 +327,79 @@ export function TranscriptCard({
 
           <Text style={styles.bodyText}>{strings.sharedReadyBody}</Text>
         </>
+      ) : card.kind === 'document' ? (
+        <>
+          <View style={styles.headerRow}>
+            <View style={styles.dot} />
+            <Text style={styles.label}>{strings.docExplainedTitle}</Text>
+            {onDismiss ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss document card"
+                onPress={onDismiss}
+                hitSlop={12}
+                style={styles.closeBtn}
+              >
+                <Feather name="x" size={18} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {card.mimeType.startsWith('image/') && card.uri ? (
+            <View style={styles.docThumbRow}>
+              <Image
+                source={{ uri: card.uri }}
+                style={styles.docThumb}
+                resizeMode="cover"
+              />
+              <View style={styles.fileTextWrap}>
+                <Text style={styles.fileName} numberOfLines={2}>
+                  {card.fileName}
+                </Text>
+                <Text style={styles.metaText}>{strings.askDocHintShort}</Text>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.fileBadgeRow}>
+              <View style={styles.fileIconCircle}>
+                <Feather name="file-text" size={24} color={colors.accent} />
+              </View>
+              <View style={styles.fileTextWrap}>
+                <Text style={styles.fileName} numberOfLines={2}>
+                  {card.fileName}
+                </Text>
+                <Text style={styles.metaText}>{strings.askDocHintShort}</Text>
+              </View>
+            </View>
+          )}
+
+          <View style={styles.answerSection}>
+            <Text style={styles.answerText}>{card.answer}</Text>
+          </View>
+
+          {card.audioUrl && onToggleReplyPlayback ? (
+            <View style={styles.replyControlsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isPlayingReply ? strings.stopPlayback : strings.playReply}
+                onPress={onToggleReplyPlayback}
+                style={({ pressed }) => [
+                  styles.replyPlayButton,
+                  pressed && styles.actionButtonPressed,
+                ]}
+              >
+                <Feather
+                  name={isPlayingReply ? 'square' : 'volume-2'}
+                  size={18}
+                  color={colors.accentDeep}
+                />
+                <Text style={styles.replyPlayText}>
+                  {isPlayingReply ? strings.stopPlayback : strings.playReply}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </>
       ) : (
         <>
           <View style={styles.headerRow}>
@@ -556,6 +635,24 @@ const styles = StyleSheet.create({
   photoPreview: {
     width: '100%',
     height: '100%',
+  },
+  docThumbRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.sm,
+    marginTop: spacing.xs,
+    marginBottom: spacing.lg,
+  },
+  docThumb: {
+    width: 58,
+    height: 58,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceSubtle,
   },
   metaText: {
     ...typography.label,

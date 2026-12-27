@@ -20,6 +20,7 @@ export interface VoiceApiResponse {
   needsSms?: boolean;
   searchTerms?: string[];
   usedSms?: boolean;
+  usedDocument?: boolean;
   matchedSmsCount?: number;
 }
 
@@ -70,7 +71,8 @@ export async function checkServerHealth(serverUrl: string): Promise<boolean> {
 export function uploadVoiceAudio(
   audioUri: string,
   serverUrl: string,
-  languageCode?: string | null
+  languageCode?: string | null,
+  documentContext?: { text: string; name: string } | null
 ): Promise<VoiceApiResponse> {
   const baseUrl = normalizeServerUrl(serverUrl);
 
@@ -119,6 +121,7 @@ export function uploadVoiceAudio(
               )
             : [],
           usedSms: Boolean((payload as { usedSms?: unknown })?.usedSms),
+          usedDocument: Boolean((payload as { usedDocument?: unknown })?.usedDocument),
           matchedSmsCount:
             typeof (payload as { matchedSmsCount?: unknown })?.matchedSmsCount === 'number'
               ? (payload as { matchedSmsCount: number }).matchedSmsCount
@@ -152,6 +155,10 @@ export function uploadVoiceAudio(
     } as unknown as Blob);
     if (languageCode) {
       formData.append('languageCode', languageCode);
+    }
+    if (documentContext?.text) {
+      formData.append('documentText', documentContext.text);
+      formData.append('documentName', documentContext.name || 'Document');
     }
 
     xhr.send(formData);
@@ -232,6 +239,8 @@ export async function answerVoiceWithSms(params: {
 }
 
 export interface DocumentApiResponse {
+  fileName: string;
+  mimeType: string;
   extractedText: string;
   answer: string;
   audioUrl: string | null;
@@ -241,17 +250,25 @@ export function sendDocumentToBackend(
   fileUri: string,
   serverUrl: string,
   languageCode = 'hi-IN',
-  mimeType = 'image/jpeg'
+  mimeType = 'image/jpeg',
+  fileName = 'document'
 ): Promise<DocumentApiResponse> {
   const baseUrl = normalizeServerUrl(serverUrl);
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${baseUrl}/api/document`);
-    xhr.timeout = 60000;
+    xhr.timeout = 90000;
 
     xhr.onload = () => {
-      let payload: { extractedText?: string; answer?: string; audioUrl?: string | null; error?: string } | null = null;
+      let payload: {
+        fileName?: string;
+        mimeType?: string;
+        extractedText?: string;
+        answer?: string;
+        audioUrl?: string | null;
+        error?: string;
+      } | null = null;
       try { payload = JSON.parse(xhr.responseText); } catch { payload = null; }
 
       if (xhr.status >= 200 && xhr.status < 300) {
@@ -260,6 +277,8 @@ export function sendDocumentToBackend(
           ? /^https?:\/\//i.test(rawAudioUrl) ? rawAudioUrl : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
           : null;
         resolve({
+          fileName: typeof payload?.fileName === 'string' ? payload.fileName : fileName,
+          mimeType: typeof payload?.mimeType === 'string' ? payload.mimeType : mimeType,
           extractedText: typeof payload?.extractedText === 'string' ? payload.extractedText : '',
           answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
           audioUrl: resolvedAudioUrl,
@@ -270,10 +289,18 @@ export function sendDocumentToBackend(
     };
 
     xhr.onerror = () => reject(new Error(`Could not connect to ${baseUrl}`));
-    xhr.ontimeout = () => reject(new Error('Request timed out'));
+    xhr.ontimeout = () => reject(new Error('Document processing timed out.'));
+
+    const safeFileName = fileName.includes('.')
+      ? fileName
+      : mimeType.includes('pdf')
+        ? `${fileName}.pdf`
+        : mimeType.includes('png')
+          ? `${fileName}.png`
+          : `${fileName}.jpg`;
 
     const formData = new FormData();
-    formData.append('file', { uri: fileUri, name: 'document', type: mimeType } as unknown as Blob);
+    formData.append('file', { uri: fileUri, name: safeFileName, type: mimeType } as unknown as Blob);
     formData.append('languageCode', languageCode);
     xhr.send(formData);
   });

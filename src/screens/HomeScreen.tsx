@@ -72,7 +72,9 @@ import {
   touchTarget,
   typography,
 } from '../theme/tokens';
+import { Image } from 'react-native';
 import type {
+  ActiveDocument,
   ActivityCardData,
   AssistantState,
   LanguageCode,
@@ -124,6 +126,8 @@ export function HomeScreen({
 
   const [isSending, setIsSending] = useState(false);
   const [isCheckingSms, setIsCheckingSms] = useState(false);
+  const [isReadingDoc, setIsReadingDoc] = useState(false);
+  const [activeDocument, setActiveDocument] = useState<ActiveDocument | null>(null);
   const [activityCard, setActivityCard] = useState<ActivityCardData | null>(null);
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<PendingAction | null>(null);
@@ -150,9 +154,28 @@ export function HomeScreen({
     };
   }, [recorder]);
 
+  const handleSendDocumentRef = React.useRef<
+    ((uri: string, mimeType: string, fileName: string, source: 'camera' | 'gallery' | 'share') => Promise<void>) | null
+  >(null);
+
   const showSharedItems = useCallback((items: SharedItem[]) => {
     const first = items[0];
     if (!first) return;
+    void clearPendingSharedItemsAsync();
+
+    // Shared image or PDF → automatically run Document AI OCR + summary + voice Q&A context
+    if ((first.kind === 'image' || first.kind === 'pdf') && first.uri) {
+      if (handleSendDocumentRef.current) {
+        void handleSendDocumentRef.current(
+          first.uri,
+          first.mimeType || (first.kind === 'pdf' ? 'application/pdf' : 'image/jpeg'),
+          first.fileName || (first.kind === 'pdf' ? 'document.pdf' : 'document.jpg'),
+          'share'
+        );
+        return;
+      }
+    }
+
     setActivityCard({
       id: `shared-${first.receivedAt}-${Date.now()}`,
       kind: 'shared',
@@ -164,7 +187,6 @@ export function HomeScreen({
       sizeBytes: first.sizeBytes,
       extraCount: items.length > 1 ? items.length - 1 : 0,
     });
-    void clearPendingSharedItemsAsync();
   }, []);
 
   useEffect(() => {
@@ -225,7 +247,10 @@ export function HomeScreen({
       setIsSending(true);
       setIsCheckingSms(false);
       try {
-        const result = await uploadVoiceAudio(uri, serverUrl, languageCode);
+        const docContext = activeDocument
+          ? { text: activeDocument.extractedText, name: activeDocument.fileName }
+          : null;
+        const result = await uploadVoiceAudio(uri, serverUrl, languageCode, docContext);
 
         // LLM detected the user is asking for info that may be in SMS (e.g. application number, bill, PNR)
         if ((result.needsSms || result.action === 'readSms') && result.transcript) {
@@ -280,6 +305,7 @@ export function HomeScreen({
           answer: result.answer,
           audioUrl: result.audioUrl,
           usedSms: result.usedSms,
+          usedDocument: result.usedDocument,
           matchedSmsCount: result.matchedSmsCount,
           durationMillis,
           uri,
@@ -302,7 +328,7 @@ export function HomeScreen({
         setIsSending(false);
       }
     },
-    [languageCode, playReplyAudio, serverUrl, strings.permissions.smsDialog]
+    [activeDocument, languageCode, playReplyAudio, serverUrl, strings.permissions.smsDialog]
   );
 
   const handleTestServer = useCallback(async () => {
@@ -546,38 +572,81 @@ export function HomeScreen({
     }
   }, [isPlayingBack, languageCode, player, serverUrl, strings.home.notices, strings.permissions.smsDialog]);
 
-  // shared: send picked image to backend for OCR + LLM explanation
-  const handleSendDocument = useCallback(async (uri: string, mimeType = 'image/jpeg') => {
-    setIsSending(true);
-    setActivityCard({
-      id: `doc-loading-${Date.now()}`,
-      kind: 'notice',
-      title: 'Reading document…',
-      message: 'Saathi is reading and explaining your document.',
-    });
-    try {
-      const result = await sendDocumentToBackend(uri, serverUrl, languageCode ?? 'hi-IN', mimeType);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setReplyAudioUrl(result.audioUrl);
-      setActivityCard({
-        id: `doc-answer-${Date.now()}`,
-        kind: 'notice',
-        title: 'Document explained',
-        message: result.answer || result.extractedText,
-      });
-      if (result.audioUrl) void playReplyAudio(result.audioUrl);
-    } catch (err) {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      setActivityCard({
-        id: `doc-err-${Date.now()}`,
-        kind: 'notice',
-        title: 'Could not read document',
-        message: err instanceof Error ? err.message : 'Please try again.',
-      });
-    } finally {
-      setIsSending(false);
-    }
-  }, [languageCode, playReplyAudio, serverUrl]);
+  // Send camera, gallery, or shared image/PDF to backend for Document AI OCR + summary + voice Q&A
+  const handleSendDocument = useCallback(
+    async (
+      uri: string,
+      mimeType = 'image/jpeg',
+      fileName = 'document.jpg',
+      source: 'camera' | 'gallery' | 'share' = 'gallery'
+    ) => {
+      if (isPlayingBack) {
+        if (isPlayingUserVoice) player.pause();
+        if (isPlayingReply) replyPlayer.pause();
+      }
+      setIsSending(true);
+      setIsReadingDoc(true);
+      setActivityCard(null);
+      try {
+        const result = await sendDocumentToBackend(
+          uri,
+          serverUrl,
+          languageCode ?? 'hi-IN',
+          mimeType,
+          fileName
+        );
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setReplyAudioUrl(result.audioUrl);
+        const docId = `doc-${Date.now()}`;
+        setActiveDocument({
+          id: docId,
+          fileName: result.fileName || fileName,
+          mimeType: result.mimeType || mimeType,
+          uri,
+          source,
+          extractedText: result.extractedText,
+        });
+        setActivityCard({
+          id: docId,
+          kind: 'document',
+          fileName: result.fileName || fileName,
+          mimeType: result.mimeType || mimeType,
+          uri,
+          source,
+          answer: result.answer || result.extractedText,
+          audioUrl: result.audioUrl,
+          extractedText: result.extractedText,
+        });
+        if (result.audioUrl) void playReplyAudio(result.audioUrl);
+      } catch (err) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        setActivityCard({
+          id: `doc-err-${Date.now()}`,
+          kind: 'notice',
+          title: strings.transcript.docFailedTitle,
+          message: err instanceof Error ? err.message : 'Please try again.',
+        });
+      } finally {
+        setIsReadingDoc(false);
+        setIsSending(false);
+      }
+    },
+    [
+      isPlayingBack,
+      isPlayingReply,
+      isPlayingUserVoice,
+      languageCode,
+      playReplyAudio,
+      player,
+      replyPlayer,
+      serverUrl,
+      strings.transcript.docFailedTitle,
+    ]
+  );
+
+  useEffect(() => {
+    handleSendDocumentRef.current = handleSendDocument;
+  }, [handleSendDocument]);
 
   const handleTakePhoto = useCallback(async () => {
     setPhotoSheetOpen(false);
@@ -599,7 +668,13 @@ export function HomeScreen({
     });
 
     if (!result.canceled && result.assets[0]) {
-      void handleSendDocument(result.assets[0].uri, 'image/jpeg');
+      const asset = result.assets[0];
+      void handleSendDocument(
+        asset.uri,
+        asset.mimeType ?? 'image/jpeg',
+        asset.fileName ?? 'photo.jpg',
+        'camera'
+      );
     }
   }, [handleSendDocument, strings.home.notices]);
 
@@ -624,7 +699,12 @@ export function HomeScreen({
 
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
-      void handleSendDocument(asset.uri, asset.mimeType ?? 'image/jpeg');
+      void handleSendDocument(
+        asset.uri,
+        asset.mimeType ?? 'image/jpeg',
+        asset.fileName ?? 'gallery_photo.jpg',
+        'gallery'
+      );
     }
   }, [handleSendDocument, strings.home.notices]);
 
@@ -672,11 +752,13 @@ export function HomeScreen({
     ? strings.home.statusPlaying
     : assistantState === 'listening'
       ? strings.home.statusListening
-      : isCheckingSms
-        ? strings.home.statusCheckingSms
-        : assistantState === 'thinking'
-          ? strings.home.statusSaving
-          : strings.home.statusIdle;
+      : isReadingDoc
+        ? strings.home.statusReadingDoc
+        : isCheckingSms
+          ? strings.home.statusCheckingSms
+          : assistantState === 'thinking'
+            ? strings.home.statusSaving
+            : strings.home.statusIdle;
   const showCard = activityCard !== null && !isListening;
 
   return (
@@ -776,6 +858,47 @@ export function HomeScreen({
               </Text>
             </View>
             <Feather name="arrow-right" size={20} color={colors.white} />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+
+      {/* Active document chip — shows when voice questions will use the loaded document */}
+      {activeDocument ? (
+        <Animated.View
+          entering={FadeInDown.duration(220)}
+          exiting={FadeOut.duration(160)}
+          style={styles.activeDocBar}
+        >
+          {activeDocument.mimeType.startsWith('image/') && activeDocument.uri ? (
+            <Image
+              source={{ uri: activeDocument.uri }}
+              style={styles.activeDocThumb}
+              resizeMode="cover"
+            />
+          ) : (
+            <View style={styles.activeDocIcon}>
+              <Feather name="file-text" size={18} color={colors.accent} />
+            </View>
+          )}
+          <View style={styles.activeDocText}>
+            <Text style={styles.activeDocName} numberOfLines={1}>
+              {activeDocument.fileName}
+            </Text>
+            <Text style={styles.activeDocHint} numberOfLines={1}>
+              {strings.transcript.askDocHintShort}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear active document"
+            onPress={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setActiveDocument(null);
+            }}
+            hitSlop={10}
+            style={styles.activeDocClose}
+          >
+            <Feather name="x" size={18} color={colors.textSecondary} />
           </Pressable>
         </Animated.View>
       ) : null}
@@ -1173,6 +1296,57 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: colors.white,
+  },
+  activeDocBar: {
+    marginTop: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    ...shadows.card,
+  },
+  activeDocThumb: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: colors.surfaceSubtle,
+  },
+  activeDocIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeDocText: {
+    flex: 1,
+  },
+  activeDocName: {
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    includeFontPadding: true,
+  },
+  activeDocHint: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.textMuted,
+    includeFontPadding: true,
+  },
+  activeDocClose: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surfaceSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scroll: {
     flex: 1,
