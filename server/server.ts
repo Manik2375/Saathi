@@ -6,6 +6,7 @@ import crypto from "crypto"
 import { transcribeAudio } from "./services/saras.js"
 import { askSarvam, askSarvamWithSms, detectSmsIntent } from "./services/sarvam105b.js"
 import { synthesizeSpeech, resolveTtsLanguage } from "./services/tts.js"
+import { extractTextFromDocument } from "./services/documentAI.js"
 
 dotenv.config()
 
@@ -196,6 +197,48 @@ app.post("/api/voice-with-context", async (req, res) => {
     } catch (err: any) {
         console.error("voice-with-context error:", err?.response?.data || err.message)
         res.status(500).json({ error: err.message })
+    }
+})
+
+// Image/PDF → OCR → LLM → TTS
+app.post("/api/document", upload.single("file"), async (req, res) => {
+    if (!req.file) {
+        res.status(400).json({ error: "No file sent" })
+        return
+    }
+
+    const filePath = req.file.path
+    const mimeType = req.file.mimetype || "image/jpeg"
+    const languageCode = typeof req.body?.languageCode === "string"
+        ? resolveTtsLanguage(req.body.languageCode)
+        : "hi-IN"
+
+    try {
+        console.log("Document OCR...", req.file.originalname, mimeType)
+        const extractedText = await extractTextFromDocument(filePath, mimeType)
+        console.log("Extracted text:", extractedText.slice(0, 200))
+
+        const prompt = `Here is the text from a document the user shared:\n\n${extractedText}\n\nExplain this document clearly and simply in 3 to 5 spoken sentences. Focus on what it means for the user, any amounts due, dates, or actions they need to take.`
+
+        console.log("LLM explaining document...")
+        const answer = await askSarvam(prompt, languageCode)
+        console.log("Answer:", answer)
+
+        let audioUrl: string | null = null
+        if (answer) {
+            const speech = await synthesizeSpeech(answer, languageCode)
+            pruneAudioStore()
+            const id = crypto.randomUUID()
+            audioStore.set(id, { buffer: speech.audioBuffer, mimeType: speech.mimeType, createdAt: Date.now() })
+            audioUrl = `/api/audio/${id}`
+        }
+
+        res.json({ extractedText, answer, audioUrl })
+    } catch (err: any) {
+        console.error("Document route error:", err?.response?.data || err.message)
+        res.status(500).json({ error: err?.response?.data?.message || err.message })
+    } finally {
+        fs.unlink(filePath, () => {})
     }
 })
 

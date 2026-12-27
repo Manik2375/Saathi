@@ -52,6 +52,7 @@ import {
   DEFAULT_SERVER_URL,
   loadServerUrl,
   saveServerUrl,
+  sendDocumentToBackend,
   sendVoiceWithContext,
   uploadVoiceAudio,
 } from '../services/api';
@@ -534,6 +535,39 @@ export function HomeScreen({
     }
   }, [isPlayingBack, languageCode, player, serverUrl, strings.home.notices, strings.permissions.smsDialog]);
 
+  // shared: send picked image to backend for OCR + LLM explanation
+  const handleSendDocument = useCallback(async (uri: string, mimeType = 'image/jpeg') => {
+    setIsSending(true);
+    setActivityCard({
+      id: `doc-loading-${Date.now()}`,
+      kind: 'notice',
+      title: 'Reading document…',
+      message: 'Saathi is reading and explaining your document.',
+    });
+    try {
+      const result = await sendDocumentToBackend(uri, serverUrl, languageCode ?? 'hi-IN', mimeType);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setReplyAudioUrl(result.audioUrl);
+      setActivityCard({
+        id: `doc-answer-${Date.now()}`,
+        kind: 'notice',
+        title: 'Document explained',
+        message: result.answer || result.extractedText,
+      });
+      if (result.audioUrl) void playReplyAudio(result.audioUrl);
+    } catch (err) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      setActivityCard({
+        id: `doc-err-${Date.now()}`,
+        kind: 'notice',
+        title: 'Could not read document',
+        message: err instanceof Error ? err.message : 'Please try again.',
+      });
+    } finally {
+      setIsSending(false);
+    }
+  }, [languageCode, playReplyAudio, serverUrl]);
+
   const handleTakePhoto = useCallback(async () => {
     setPhotoSheetOpen(false);
     const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -554,18 +588,9 @@ export function HomeScreen({
     });
 
     if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
-      setActivityCard({
-        id: `photo-cam-${Date.now()}`,
-        kind: 'photo',
-        uri: asset.uri,
-        width: asset.width,
-        height: asset.height,
-        fileName: asset.fileName ?? null,
-        source: 'camera',
-      });
+      void handleSendDocument(result.assets[0].uri, 'image/jpeg');
     }
-  }, [strings.home.notices]);
+  }, [handleSendDocument, strings.home.notices]);
 
   const handleChooseGallery = useCallback(async () => {
     setPhotoSheetOpen(false);
@@ -588,17 +613,9 @@ export function HomeScreen({
 
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
-      setActivityCard({
-        id: `photo-gal-${Date.now()}`,
-        kind: 'photo',
-        uri: asset.uri,
-        width: asset.width,
-        height: asset.height,
-        fileName: asset.fileName ?? null,
-        source: 'gallery',
-      });
+      void handleSendDocument(asset.uri, asset.mimeType ?? 'image/jpeg');
     }
-  }, [strings.home.notices]);
+  }, [handleSendDocument, strings.home.notices]);
 
   const handleConfirmAction = useCallback(
     (action: PendingAction) => {
