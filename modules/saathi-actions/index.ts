@@ -8,10 +8,20 @@ export interface ContactMatch {
   score: number;
 }
 
+export interface CallLogEntry {
+  id: string;
+  number: string;
+  name: string;
+  type: 'incoming' | 'outgoing' | 'missed' | 'rejected' | 'unknown';
+  date: number;
+  duration: number;
+}
+
 interface NativeSaathiActionsModule {
   searchContacts(queries: string[]): Promise<ContactMatch[]>;
   makeDirectCall(phoneNumber: string): Promise<boolean>;
   sendDirectSms(phoneNumber: string, message: string): Promise<boolean>;
+  readCallLog(limit: number): Promise<CallLogEntry[]>;
 }
 
 const nativeModule =
@@ -154,6 +164,45 @@ export async function sendDirectSmsAsync(
     return { sent: false, openedComposer: true };
   } catch {
     return { sent: false, openedComposer: false };
+  }
+}
+
+export async function getCallLogPermissionAsync(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  try {
+    return await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_CALL_LOG);
+  } catch {
+    return false;
+  }
+}
+
+export async function requestCallLogPermissionAsync(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  try {
+    const result = await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
+      {
+        title: 'Call Log Permission',
+        message: 'Allow Saathi to read your call history so it can tell you who called last.',
+        buttonPositive: 'Allow',
+        buttonNegative: 'Cancel',
+      }
+    );
+    return result === PermissionsAndroid.RESULTS.GRANTED;
+  } catch {
+    return false;
+  }
+}
+
+export async function readCallLogAsync(limit = 20): Promise<CallLogEntry[]> {
+  if (Platform.OS !== 'android' || !nativeModule) return [];
+  let granted = await getCallLogPermissionAsync();
+  if (!granted) granted = await requestCallLogPermissionAsync();
+  if (!granted) return [];
+  try {
+    return await nativeModule.readCallLog(limit);
+  } catch {
+    return [];
   }
 }
 

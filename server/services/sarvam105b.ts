@@ -16,7 +16,7 @@ export interface SmsIntentResult {
   searchTerms: string[];
 }
 
-export type AssistantIntentKind = "chat" | "sms_lookup" | "call" | "message";
+export type AssistantIntentKind = "chat" | "sms_lookup" | "call" | "message" | "call_log";
 
 export interface AssistantIntentResult {
   intent: AssistantIntentKind;
@@ -143,6 +143,10 @@ export async function detectAssistantIntent(
       return { intent: "sms_lookup", searchTerms };
     }
 
+    if (prism.intent === "call_log") {
+      return { intent: "call_log", searchTerms: [] };
+    }
+
     const details = await extractActionDetails(text, prism.intent);
     if (!details.contactQuery) {
       return { intent: "chat", searchTerms: [] };
@@ -173,6 +177,7 @@ async function detectAssistantIntentWithLlm(
 - "call": User wants to place a phone call to a person (e.g. "Call Priya", "प्रिया को कॉल करो", "Ring Mom").
 - "message": User wants to send a text / WhatsApp / SMS message to a person — including sending details of an active document (e.g. "Send this document detail to Rohan", "WhatsApp Mom that I reached home", "Message Priya the bill amount", "राहुल को इस बिल की जानकारी भेज दो").
 - "sms_lookup": User wants information that likely lives in their phone's SMS inbox (application number, bill, due date, OTP, PNR, tracking/order ID, bank alert). Do NOT choose "sms_lookup" if activeDocument is true and the user is asking about the document.
+- "call_log": User wants to know about recent phone call history (who called last, missed calls, last call, recent calls list, किसने call किया, आखिरी call).
 - "chat": Normal question, greeting, or question about the active document.
 
 activeDocument=${hasActiveDocument}
@@ -183,7 +188,7 @@ Rules:
 - For "message", set "messageDraft" to the short message the user asked to send (leave "" if they asked to send details from the active document so it can be generated from the document).
 
 Return ONLY valid JSON:
-{"intent":"chat|sms_lookup|call|message","contactQuery":"","searchTerms":[],"channel":"sms","messageDraft":""}
+{"intent":"chat|sms_lookup|call|message|call_log","contactQuery":"","searchTerms":[],"channel":"sms","messageDraft":""}
 
 User said: "${text}"`;
 
@@ -215,7 +220,8 @@ User said: "${text}"`;
     const intent: AssistantIntentKind =
       parsed.intent === "call" ||
       parsed.intent === "message" ||
-      parsed.intent === "sms_lookup"
+      parsed.intent === "sms_lookup" ||
+      parsed.intent === "call_log"
         ? parsed.intent
         : "chat";
 
@@ -235,8 +241,15 @@ User said: "${text}"`;
     const messageDraft =
       typeof parsed.messageDraft === "string" ? parsed.messageDraft.trim() : "";
 
+    const resolvedIntent =
+      intent === "sms_lookup" && hasActiveDocument ? "chat" : intent;
+
+    if (resolvedIntent === "call_log") {
+      return { intent: "call_log", searchTerms: [] };
+    }
+
     return {
-      intent: intent === "sms_lookup" && hasActiveDocument ? "chat" : intent,
+      intent: resolvedIntent,
       contactQuery,
       searchTerms: terms.length > 0 ? terms : contactQuery ? [contactQuery.toLowerCase()] : [],
       channel,
@@ -305,7 +318,8 @@ const LANGUAGE_INSTRUCTIONS: Record<string, string> = {
 function buildSystemPrompt(
   languageCode?: string | null,
   smsBlock?: string,
-  documentBlock?: string
+  documentBlock?: string,
+  callLogsBlock?: string
 ): string {
   const languageRule =
     (languageCode && LANGUAGE_INSTRUCTIONS[languageCode]) ||
@@ -341,6 +355,14 @@ ${documentBlock}
 Real SMS inbox context:
 ${smsBlock}
 - Use ONLY facts present in the SMS messages above. If the requested number/information is not found in these messages, clearly and gently tell the user you checked their recent SMS messages and did not find it.`;
+  }
+
+  if (callLogsBlock) {
+    prompt += `
+
+Recent call history (from the user's phone):
+${callLogsBlock}
+- Answer the user's question about their call history using ONLY the entries above (name, number, date, type, duration). If information is not present, say so gently.`;
   }
 
   return prompt;
@@ -524,6 +546,7 @@ export async function askSarvam(
     smsPermissionGranted?: boolean;
     documentText?: string;
     documentName?: string;
+    callLogs?: string;
   }
 ): Promise<string> {
   const smsBlock =
@@ -536,11 +559,13 @@ export async function askSarvam(
     ? `Document name: ${options?.documentName || "Shared document"}\n\n${trimmedDoc.slice(0, 8000)}`
     : undefined;
 
+  const callLogsBlock = options?.callLogs?.trim() || undefined;
+
   return callChat(
     [
       {
         role: "system",
-        content: buildSystemPrompt(languageCode, smsBlock, documentBlock),
+        content: buildSystemPrompt(languageCode, smsBlock, documentBlock, callLogsBlock),
       },
       {
         role: "user",

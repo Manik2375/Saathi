@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
@@ -153,6 +154,63 @@ class SaathiActionsModule : Module() {
       } catch (_: Exception) {
         false
       }
+    }
+
+    AsyncFunction("readCallLog") { limit: Int ->
+      val context = appContext.reactContext ?: return@AsyncFunction emptyList<Map<String, Any>>()
+      val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_CALL_LOG
+      ) == PackageManager.PERMISSION_GRANTED
+
+      if (!granted) return@AsyncFunction emptyList<Map<String, Any>>()
+
+      val results = mutableListOf<Map<String, Any>>()
+      val projection = arrayOf(
+        CallLog.Calls._ID,
+        CallLog.Calls.NUMBER,
+        CallLog.Calls.CACHED_NAME,
+        CallLog.Calls.TYPE,
+        CallLog.Calls.DATE,
+        CallLog.Calls.DURATION
+      )
+      val safeLimit = limit.coerceIn(1, 100)
+
+      context.contentResolver.query(
+        CallLog.Calls.CONTENT_URI,
+        projection,
+        null,
+        null,
+        "${CallLog.Calls.DATE} DESC LIMIT $safeLimit"
+      )?.use { cursor ->
+        val idIdx = cursor.getColumnIndexOrThrow(CallLog.Calls._ID)
+        val numIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
+        val nameIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)
+        val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
+        val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
+        val durIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
+
+        while (cursor.moveToNext()) {
+          val callType = when (cursor.getInt(typeIdx)) {
+            CallLog.Calls.INCOMING_TYPE -> "incoming"
+            CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+            CallLog.Calls.MISSED_TYPE -> "missed"
+            CallLog.Calls.REJECTED_TYPE -> "rejected"
+            else -> "unknown"
+          }
+          results.add(
+            mapOf(
+              "id" to cursor.getString(idIdx),
+              "number" to (cursor.getString(numIdx) ?: ""),
+              "name" to (cursor.getString(nameIdx) ?: ""),
+              "type" to callType,
+              "date" to cursor.getLong(dateIdx),
+              "duration" to cursor.getInt(durIdx)
+            )
+          )
+        }
+      }
+      results
     }
   }
 }

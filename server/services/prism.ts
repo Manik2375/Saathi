@@ -6,7 +6,7 @@ const API_KEY = process.env.SARVAM_API_KEY;
 const PRISM_ENDPOINT = "https://api.sarvam.ai/v2/systemone";
 const WHATSAPP_THRESHOLD = 0.6;
 
-export type PrismIntentKind = "chat" | "sms_lookup" | "call" | "message";
+export type PrismIntentKind = "chat" | "sms_lookup" | "call" | "message" | "call_log";
 
 export interface PrismIntentResult {
   intent: PrismIntentKind;
@@ -62,6 +62,8 @@ export async function classifyIntentWithPrism(
             call: "User wants to place a phone call or ring a person.",
             message:
               "User wants to send an SMS, text, or WhatsApp message to a person, including forwarding or sending details from the active document.",
+            call_log:
+              "User wants to know about recent call history: who called last, missed calls, last outgoing call, recent calls list.",
           },
         },
         explicit_whatsapp: {
@@ -90,7 +92,8 @@ export async function classifyIntentWithPrism(
   const intent: PrismIntentKind =
     rawChoice === "call" ||
     rawChoice === "message" ||
-    rawChoice === "sms_lookup"
+    rawChoice === "sms_lookup" ||
+    rawChoice === "call_log"
       ? rawChoice
       : "chat";
 

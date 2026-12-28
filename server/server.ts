@@ -231,6 +231,18 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             return
         }
 
+        if (assistantIntent.intent === "call_log") {
+            res.json({
+                action: "call_log",
+                needsSms: false,
+                usedSms: false,
+                usedDocument: false,
+                transcript,
+                languageCode: targetLang,
+            })
+            return
+        }
+
         console.log("Asking Sarvam LLM...", targetLang)
         const answer = await askSarvam(transcript, targetLang)
         console.log("Answer:", answer)
@@ -303,6 +315,56 @@ app.post("/api/voice/answer-with-sms", async (req, res) => {
             error: "Something went wrong",
             details: err?.response?.data || err.message,
         })
+    }
+})
+
+interface CallLogInput {
+    id: string;
+    number: string;
+    name: string;
+    type: "incoming" | "outgoing" | "missed" | "rejected" | "unknown";
+    date: number;
+    duration: number;
+}
+
+app.post("/api/voice/answer-with-calls", async (req, res) => {
+    const transcript = typeof req.body?.transcript === "string" ? req.body.transcript.trim() : ""
+    const requestedLang = typeof req.body?.languageCode === "string" ? req.body.languageCode : null
+    const targetLang = resolveTtsLanguage(requestedLang)
+    const callLogs = Array.isArray(req.body?.callLogs)
+        ? (req.body.callLogs as CallLogInput[])
+        : []
+
+    if (!transcript) {
+        res.status(400).json({ error: "Missing transcript" })
+        return
+    }
+
+    const logsText = callLogs
+        .slice(0, 20)
+        .map((c, i) => {
+            const name = c.name || c.number || "Unknown"
+            const when = new Date(c.date).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+            const dur = c.duration > 0 ? `, ${Math.floor(c.duration / 60)}m ${c.duration % 60}s` : ""
+            return `${i + 1}. ${c.type.toUpperCase()} | ${name} | ${when}${dur}`
+        })
+        .join("\n")
+
+    try {
+        const answer = await askSarvam(transcript, targetLang, {
+            callLogs: logsText,
+        })
+        const tts = await generateAndStoreAudio(answer, targetLang)
+        res.json({
+            transcript,
+            answer,
+            languageCode: targetLang,
+            usedCallLog: true,
+            ...tts,
+        })
+    } catch (err: any) {
+        console.error("Call Log Answer Error:", err?.response?.data || err.message)
+        res.status(500).json({ error: "Something went wrong", details: err?.response?.data || err.message })
     }
 })
 

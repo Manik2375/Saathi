@@ -38,11 +38,14 @@ import {
 import {
   getCallPermissionAsync,
   getContactsPermissionAsync,
+  getCallLogPermissionAsync,
   getSendSmsPermissionAsync,
   makeDirectCallAsync,
   openWhatsAppMessageAsync,
+  readCallLogAsync,
   requestCallPermissionAsync,
   requestContactsPermissionAsync,
+  requestCallLogPermissionAsync,
   requestSendSmsPermissionAsync,
   searchContactsAsync,
   sendDirectSmsAsync,
@@ -60,6 +63,7 @@ import { TranscriptCard } from '../components/TranscriptCard';
 import { VoiceMicButton } from '../components/VoiceMicButton';
 import { getStrings } from '../i18n/strings';
 import {
+  answerVoiceWithCallLog,
   answerVoiceWithSms,
   checkServerHealth,
   DEFAULT_SERVER_URL,
@@ -372,6 +376,39 @@ export function HomeScreen({
             audioUrl: ctxResult.audioUrl,
             usedSms: true,
             matchedSmsCount: ctxResult.matchedSmsCount,
+            durationMillis,
+            uri,
+          });
+          if (ctxResult.audioUrl) void playReplyAudio(ctxResult.audioUrl);
+          return;
+        }
+
+        // LLM detected the user wants call log info (who called, missed calls, last call)
+        if (result.action === 'call_log' && result.transcript) {
+          const alreadyGranted = await getCallLogPermissionAsync();
+          const granted = alreadyGranted || (await requestCallLogPermissionAsync());
+          const callLogs = granted ? await readCallLogAsync(30) : [];
+          const ctxResult = await answerVoiceWithCallLog({
+            serverUrl,
+            transcript: result.transcript,
+            languageCode: result.languageCode ?? languageCode,
+            callLogs: callLogs.map((c) => ({
+              id: c.id,
+              number: c.number,
+              name: c.name,
+              type: c.type,
+              date: c.date,
+              duration: c.duration,
+            })),
+          });
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setReplyAudioUrl(ctxResult.audioUrl);
+          setActivityCard({
+            id: `resp-${Date.now()}`,
+            kind: 'response',
+            transcript: result.transcript,
+            answer: ctxResult.answer,
+            audioUrl: ctxResult.audioUrl,
             durationMillis,
             uri,
           });

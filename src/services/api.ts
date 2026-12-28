@@ -16,7 +16,7 @@ export interface VoiceApiResponse {
   answer: string;
   audioUrl: string | null;
   languageCode: string | null;
-  action?: 'readSms' | 'call' | 'message' | null;
+  action?: 'readSms' | 'call' | 'message' | 'call_log' | null;
   contactQuery?: string;
   channel?: 'whatsapp' | 'sms';
   messageText?: string;
@@ -118,7 +118,7 @@ export function uploadVoiceAudio(
           audioUrl: resolvedAudioUrl,
           languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
           action:
-            rawAction === 'readSms' || rawAction === 'call' || rawAction === 'message'
+            rawAction === 'readSms' || rawAction === 'call' || rawAction === 'message' || rawAction === 'call_log'
               ? rawAction
               : null,
           contactQuery:
@@ -372,6 +372,79 @@ export async function sendVoiceWithContext(
 export interface SmsApiResponse {
   answer: string;
   audioUrl: string | null;
+}
+
+export interface CallLogPayloadItem {
+  id: string;
+  number: string;
+  name: string;
+  type: 'incoming' | 'outgoing' | 'missed' | 'rejected' | 'unknown';
+  date: number;
+  duration: number;
+}
+
+export async function answerVoiceWithCallLog(params: {
+  serverUrl: string;
+  transcript: string;
+  languageCode?: string | null;
+  callLogs: CallLogPayloadItem[];
+}): Promise<VoiceApiResponse> {
+  const baseUrl = normalizeServerUrl(params.serverUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/voice/answer-with-calls`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        transcript: params.transcript,
+        languageCode: params.languageCode,
+        callLogs: params.callLogs,
+      }),
+      signal: controller.signal,
+    });
+
+    const payload = (await res.json().catch(() => null)) as {
+      transcript?: string;
+      answer?: string;
+      audioUrl?: string | null;
+      languageCode?: string | null;
+      error?: string;
+      details?: unknown;
+    } | null;
+
+    if (!res.ok) {
+      const detailText =
+        typeof payload?.details === 'string'
+          ? payload.details
+          : payload?.details
+            ? JSON.stringify(payload.details)
+            : payload?.error ?? `HTTP ${res.status}`;
+      throw new Error(detailText);
+    }
+
+    const rawAudioUrl = typeof payload?.audioUrl === 'string' ? payload.audioUrl : null;
+    const resolvedAudioUrl = rawAudioUrl
+      ? /^https?:\/\//i.test(rawAudioUrl)
+        ? rawAudioUrl
+        : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
+      : null;
+
+    return {
+      transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
+      answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
+      audioUrl: resolvedAudioUrl,
+      languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
+    };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Request timed out while reading call log.');
+    }
+    throw err instanceof Error ? err : new Error('Failed to read call log.');
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function sendSmsToBackend(
