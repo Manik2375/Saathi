@@ -38,16 +38,19 @@ Most people don't need another complicated app. They need a **patient, trusted c
 
 ---
 
-## How Saathi Differs from ChatGPT & Gemini
+## How Saathi Differs from ChatGPT, Gemini & Other Assistants
 
-General AI apps are great for chatting, but they don't connect cleanly to an elder's actual phone or everyday tasks.
+General AI assistants are great for open-ended chatting and research—but they live in a separate box from an elder's actual phone and daily life.
 
-| | **Saathi** | **ChatGPT / Gemini** |
+| | **Saathi** | **ChatGPT / Gemini / Other Chat Apps** |
 |---|---|---|
-| **Built for** | One calm screen, big mic button, large text | Busy chat threads, typing, tiny menus |
-| **Indian languages** | Entire app + voice in **11 Indian languages** | Mostly English-first UI |
-| **Phone actions** | Calls, call history, direct SMS, contacts, alarms, calendar & location | No direct access to phone tasks |
-| **Privacy & safety** | SMS read only on demand; confirmation before calling, saving, or sending | Manual copy-paste into chat |
+| **Interface** | One calm screen with one big mic button and oversized controls | Dense chat threads, tiny icons, keyboards, and cluttered menus |
+| **Language experience** | Entire app UI, listening, and voice replies adapt to **11 Indian languages** | Often English-first menus with mixed or less natural regional phrasing |
+| **Real phone actions** | Places **direct calls**, checks call history, saves contacts, sends **direct SMS**, sets alarms, manages calendar & checks location | Cannot directly perform phone actions from inside the chat |
+| **SMS & bill awareness** | Reads your **real SMS inbox on demand** to answer bill, due date, PNR, or application number questions — plus optional auto-read for incoming OTP alerts | No access to your SMS inbox unless you manually copy-paste messages |
+| **Share-to-read documents** | Share any bill/letter straight from **WhatsApp or Gallery** into Saathi, ask by voice, and forward the summary to family | Requires opening the app, uploading, typing prompts, and copying results back out |
+| **Privacy by design** | SMS messages stay on your phone until you ask an inbox/bill question; mandatory confirmation before calls, SMS, saving contacts, or adding events | You have to manually decide what personal text to paste into a prompt |
+| **Tone & pacing** | Short, warm, respectful 1–2 sentence spoken answers designed to be heard aloud | Often long, markdown-heavy paragraphs better suited for reading on a laptop |
 
 ---
 
