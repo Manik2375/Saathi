@@ -24,13 +24,27 @@ import {
   type SmsMessage,
 } from '../../modules/saathi-sms';
 import {
+  getCalendarPermissionAsync,
+  getCallLogPermissionAsync,
   getCallPermissionAsync,
   getContactsPermissionAsync,
+  getLocationPermissionAsync,
+  getReceiveSmsPermissionAsync,
   getSendSmsPermissionAsync,
+  getWriteCalendarPermissionAsync,
+  getWriteContactsPermissionAsync,
+  readCallLogAsync,
+  requestCalendarPermissionAsync,
+  requestCallLogPermissionAsync,
   requestCallPermissionAsync,
   requestContactsPermissionAsync,
+  requestLocationPermissionAsync,
+  requestReceiveSmsPermissionAsync,
   requestSendSmsPermissionAsync,
+  requestWriteCalendarPermissionAsync,
+  requestWriteContactsPermissionAsync,
   searchContactsAsync,
+  type CallLogEntry,
   type ContactMatch,
 } from '../../modules/saathi-actions';
 import { PillButton } from '../components/PillButton';
@@ -43,7 +57,7 @@ import {
   typography,
 } from '../theme/tokens';
 
-type InspectorTab = 'gallery' | 'sms' | 'contacts' | 'status';
+type InspectorTab = 'gallery' | 'sms' | 'contacts' | 'calls' | 'status';
 
 interface DevInspectorScreenProps {
   onBack: () => void;
@@ -52,11 +66,17 @@ interface DevInspectorScreenProps {
 interface RealPermSnapshot {
   microphone: boolean;
   sms: boolean;
+  receiveSms: boolean;
   gallery: boolean;
   camera: boolean;
   contacts: boolean;
+  writeContacts: boolean;
   call: boolean;
+  callLog: boolean;
   sendSms: boolean;
+  location: boolean;
+  readCalendar: boolean;
+  writeCalendar: boolean;
 }
 
 function formatTimestamp(ms: number | null): string {
@@ -70,6 +90,13 @@ function formatTimestamp(ms: number | null): string {
   }
 }
 
+function formatCallDuration(seconds: number): string {
+  if (!seconds || seconds <= 0) return '0s';
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
 export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<InspectorTab>('gallery');
@@ -78,16 +105,23 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
   const [permStatus, setPermStatus] = useState<RealPermSnapshot>({
     microphone: false,
     sms: false,
+    receiveSms: false,
     gallery: false,
     camera: false,
     contacts: false,
+    writeContacts: false,
     call: false,
+    callLog: false,
     sendSms: false,
+    location: false,
+    readCalendar: false,
+    writeCalendar: false,
   });
 
   const [photos, setPhotos] = useState<AssetInfo[]>([]);
   const [messages, setMessages] = useState<SmsMessage[]>([]);
   const [contacts, setContacts] = useState<ContactMatch[]>([]);
+  const [callLogs, setCallLogs] = useState<CallLogEntry[]>([]);
   const [selectedPhoto, setSelectedPhoto] = useState<AssetInfo | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -95,24 +129,50 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
     setLoading(true);
     setErrorText(null);
     try {
-      const [mic, sms, gallery, camera, readContacts, callPhone, sendSms] = await Promise.all([
+      const [
+        mic,
+        sms,
+        receiveSms,
+        gallery,
+        camera,
+        readContacts,
+        writeContacts,
+        callPhone,
+        callLog,
+        sendSms,
+        location,
+        readCalendar,
+        writeCalendar,
+      ] = await Promise.all([
         getRecordingPermissionsAsync(),
         getSmsPermissionAsync(),
+        getReceiveSmsPermissionAsync(),
         MediaLibrary.getPermissionsAsync(false, ['photo']),
         ImagePicker.getCameraPermissionsAsync(),
         getContactsPermissionAsync(),
+        getWriteContactsPermissionAsync(),
         getCallPermissionAsync(),
+        getCallLogPermissionAsync(),
         getSendSmsPermissionAsync(),
+        getLocationPermissionAsync(),
+        getCalendarPermissionAsync(),
+        getWriteCalendarPermissionAsync(),
       ]);
 
       setPermStatus({
         microphone: mic.granted,
         sms,
+        receiveSms,
         gallery: gallery.granted,
         camera: camera.granted,
         contacts: readContacts,
+        writeContacts,
         call: callPhone,
+        callLog,
         sendSms,
+        location,
+        readCalendar,
+        writeCalendar,
       });
 
       if (gallery.granted) {
@@ -155,6 +215,18 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
       } else {
         setContacts([]);
       }
+
+      if (callLog) {
+        try {
+          const logs = await readCallLogAsync(40);
+          setCallLogs(logs);
+        } catch {
+          setErrorText('Could not read call history on this device.');
+          setCallLogs([]);
+        }
+      } else {
+        setCallLogs([]);
+      }
     } finally {
       setLoading(false);
     }
@@ -170,16 +242,28 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
       await requestRecordingPermissionsAsync();
     } else if (kind === 'sms') {
       await requestSmsPermissionAsync();
+    } else if (kind === 'receiveSms') {
+      await requestReceiveSmsPermissionAsync();
     } else if (kind === 'gallery') {
       await MediaLibrary.requestPermissionsAsync(false, ['photo']);
     } else if (kind === 'camera') {
       await ImagePicker.requestCameraPermissionsAsync();
     } else if (kind === 'contacts') {
       await requestContactsPermissionAsync();
+    } else if (kind === 'writeContacts') {
+      await requestWriteContactsPermissionAsync();
     } else if (kind === 'call') {
       await requestCallPermissionAsync();
+    } else if (kind === 'callLog') {
+      await requestCallLogPermissionAsync();
     } else if (kind === 'sendSms') {
       await requestSendSmsPermissionAsync();
+    } else if (kind === 'location') {
+      await requestLocationPermissionAsync();
+    } else if (kind === 'readCalendar') {
+      await requestCalendarPermissionAsync();
+    } else if (kind === 'writeCalendar') {
+      await requestWriteCalendarPermissionAsync();
     }
     await loadAll();
   };
@@ -229,13 +313,19 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
         </Pressable>
       </View>
 
-      {/* Apple-style segmented control */}
-      <View style={styles.segmentWrap}>
+      {/* Apple-style scrollable segmented control */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.segmentScroll}
+        contentContainerStyle={styles.segmentWrap}
+      >
         {(
           [
             { id: 'gallery', label: `Gallery (${photos.length})` },
             { id: 'sms', label: `SMS (${messages.length})` },
             { id: 'contacts', label: `Contacts (${contacts.length})` },
+            { id: 'calls', label: `Calls (${callLogs.length})` },
             { id: 'status', label: 'Status' },
           ] as const
         ).map((item) => {
@@ -251,13 +341,16 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
               }}
               style={[styles.segmentBtn, active && styles.segmentBtnActive]}
             >
-              <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+              <Text
+                numberOfLines={1}
+                style={[styles.segmentText, active && styles.segmentTextActive]}
+              >
                 {item.label}
               </Text>
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       {errorText ? (
         <View style={styles.errorBanner}>
@@ -412,17 +505,90 @@ export function DevInspectorScreen({ onBack }: DevInspectorScreenProps) {
             )
           ) : null}
 
+          {tab === 'calls' ? (
+            !permStatus.callLog ? (
+              <Animated.View entering={FadeInDown.duration(260)} style={styles.emptyCard}>
+                <Feather name="phone-incoming" size={38} color={colors.accent} />
+                <Text style={styles.emptyTitle}>Call Log permission needed</Text>
+                <Text style={styles.emptyBody}>
+                  Allow Call Log access to inspect recent incoming, outgoing, and missed calls on this phone.
+                </Text>
+                <PillButton
+                  label="Allow Call Log Access"
+                  onPress={() => {
+                    void handleRequest('callLog');
+                  }}
+                  style={styles.emptyBtn}
+                />
+              </Animated.View>
+            ) : callLogs.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Feather name="phone-off" size={36} color={colors.textMuted} />
+                <Text style={styles.emptyTitle}>No recent calls found</Text>
+                <Text style={styles.emptyBody}>
+                  Call Log permission is granted, and 0 call entries were returned.
+                </Text>
+              </View>
+            ) : (
+              <Animated.View entering={FadeIn.duration(240)} style={styles.smsList}>
+                {callLogs.map((call) => {
+                  const isMissed = call.type === 'missed' || call.type === 'rejected';
+                  const isIncoming = call.type === 'incoming';
+                  const iconName: React.ComponentProps<typeof Feather>['name'] = isMissed
+                    ? 'phone-missed'
+                    : isIncoming
+                      ? 'phone-incoming'
+                      : 'phone-outgoing';
+                  const iconColor = isMissed
+                    ? colors.danger
+                    : isIncoming
+                      ? colors.success
+                      : colors.accent;
+                  const iconBg = isMissed
+                    ? colors.dangerSoft
+                    : isIncoming
+                      ? colors.successSoft
+                      : colors.accentSoft;
+
+                  return (
+                    <View key={`${call.id}-${call.date}`} style={styles.contactCard}>
+                      <View style={[styles.contactAvatar, { backgroundColor: iconBg }]}>
+                        <Feather name={iconName} size={20} color={iconColor} />
+                      </View>
+                      <View style={styles.statusLabelWrap}>
+                        <Text style={styles.smsSender}>
+                          {call.name || call.number || 'Unknown'}
+                        </Text>
+                        <Text style={styles.smsDate}>
+                          {call.name ? `${call.number} · ` : ''}
+                          {call.type.toUpperCase()} · {formatCallDuration(call.duration)}
+                        </Text>
+                        <Text style={styles.smsDate}>{formatTimestamp(call.date)}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </Animated.View>
+            )
+          ) : null}
+
           {tab === 'status' ? (
             <Animated.View entering={FadeInDown.duration(260)} style={styles.statusCard}>
               {(
                 [
                   { key: 'microphone', label: 'Microphone', icon: 'mic' },
                   { key: 'sms', label: 'SMS Inbox', icon: 'message-square' },
+                  { key: 'receiveSms', label: 'Receive SMS (OTP)', icon: 'shield' },
                   { key: 'gallery', label: 'Gallery Photos', icon: 'image' },
                   { key: 'camera', label: 'Camera', icon: 'camera' },
-                  { key: 'contacts', label: 'Contacts', icon: 'users' },
+                  { key: 'contacts', label: 'Contacts (Read)', icon: 'users' },
+                  { key: 'writeContacts', label: 'Contacts (Save)', icon: 'user-plus' },
                   { key: 'call', label: 'Direct Phone Calls', icon: 'phone-call' },
+                  { key: 'callLog', label: 'Call Log History', icon: 'phone-incoming' },
                   { key: 'sendSms', label: 'Send SMS', icon: 'send' },
+                  { key: 'location', label: 'Location', icon: 'map-pin' },
+                  { key: 'readCalendar', label: 'Calendar (Read)', icon: 'calendar' },
+                  { key: 'writeCalendar', label: 'Calendar (Add)', icon: 'plus-circle' },
                 ] as const
               ).map((row, idx, arr) => {
                 const granted = permStatus[row.key];
@@ -581,20 +747,23 @@ const styles = StyleSheet.create({
     fontSize: 22,
     color: colors.textPrimary,
   },
+  segmentScroll: {
+    flexGrow: 0,
+    marginBottom: spacing.lg,
+  },
   segmentWrap: {
     flexDirection: 'row',
     backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.pill,
     padding: 5,
-    marginBottom: spacing.lg,
+    gap: 4,
   },
   segmentBtn: {
-    flex: 1,
     minHeight: 46,
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 14,
   },
   segmentBtnActive: {
     backgroundColor: colors.surface,

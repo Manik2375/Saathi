@@ -12,8 +12,36 @@ import {
     extractReminderDetails,
     extractCalendarEventDetails,
     extractSaveContactDetails,
+    type ChatHistoryItem,
     type SmsInput,
 } from "./services/sarvam105b.js"
+
+function parseHistory(raw: unknown): ChatHistoryItem[] {
+    let list: unknown = raw
+    if (typeof raw === "string") {
+        try {
+            list = JSON.parse(raw)
+        } catch {
+            return []
+        }
+    }
+    if (!Array.isArray(list)) return []
+    return list
+        .filter(
+            (item): item is ChatHistoryItem =>
+                Boolean(item) &&
+                typeof item === "object" &&
+                ((item as ChatHistoryItem).role === "user" ||
+                    (item as ChatHistoryItem).role === "assistant") &&
+                typeof (item as ChatHistoryItem).content === "string" &&
+                (item as ChatHistoryItem).content.trim().length > 0
+        )
+        .map((item) => ({
+            role: item.role,
+            content: item.content.trim().slice(0, 500),
+        }))
+        .slice(-2)
+}
 import { synthesizeSpeech, resolveTtsLanguage } from "./services/tts.js"
 import { extractTextFromDocument } from "./services/documentAI.js"
 
@@ -115,6 +143,14 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
     const selectedLang = requestedLang ? resolveTtsLanguage(requestedLang) : null
     const documentText = typeof req.body?.documentText === "string" ? req.body.documentText.trim() : ""
     const documentName = typeof req.body?.documentName === "string" ? req.body.documentName.trim() : ""
+    const lastContactName =
+        typeof req.body?.lastContactName === "string" ? req.body.lastContactName.trim() : ""
+    const lastContactNumber =
+        typeof req.body?.lastContactNumber === "string" ? req.body.lastContactNumber.trim() : ""
+    const lastContact = lastContactName
+        ? { name: lastContactName, number: lastContactNumber || undefined }
+        : null
+    const history = parseHistory(req.body?.history)
 
     try {
         console.log(
@@ -148,7 +184,11 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             return
         }
 
-        const assistantIntent = await detectAssistantIntent(transcript, Boolean(documentText))
+        const assistantIntent = await detectAssistantIntent(
+            transcript,
+            Boolean(documentText),
+            lastContact
+        )
         console.log("Assistant intent:", assistantIntent)
 
         if (assistantIntent.intent === "call" && assistantIntent.contactQuery) {
@@ -163,6 +203,10 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
                 usedSms: false,
                 usedDocument: false,
                 contactQuery: assistantIntent.contactQuery,
+                contactNumber:
+                    assistantIntent.useLastContact && lastContact?.number
+                        ? lastContact.number
+                        : undefined,
                 searchTerms: assistantIntent.searchTerms,
                 transcript,
                 answer: confirmPrompt,
@@ -192,6 +236,10 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
                 usedSms: false,
                 usedDocument: Boolean(documentText),
                 contactQuery: assistantIntent.contactQuery,
+                contactNumber:
+                    assistantIntent.useLastContact && lastContact?.number
+                        ? lastContact.number
+                        : undefined,
                 searchTerms: assistantIntent.searchTerms,
                 messageText,
                 transcript,
@@ -202,29 +250,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             return
         }
 
-        if (documentText) {
-            console.log("Asking Sarvam LLM with active document...", targetLang, documentName)
-            const answer = await askSarvam(transcript, targetLang, {
-                documentText,
-                documentName: documentName || "Document",
-            })
-            console.log("Answer (Doc):", answer)
-
-            const tts = await generateAndStoreAudio(answer, targetLang)
-
-            res.json({
-                needsSms: false,
-                usedSms: false,
-                usedDocument: true,
-                transcript,
-                answer,
-                languageCode: targetLang,
-                ...tts,
-            })
-            return
-        }
-
-        if (assistantIntent.intent === "sms_lookup") {
+        if (assistantIntent.intent === "sms_lookup" && !documentText) {
             res.json({
                 needsSms: true,
                 transcript,
@@ -253,7 +279,19 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             const daysFromNow = assistantIntent.calendarDaysFromNow ?? 0
             const hour = assistantIntent.calendarHour ?? 10
             const minute = assistantIntent.calendarMinute ?? 0
-            const startMs = Date.now() + daysFromNow * 86_400_000 + (hour * 3600 + minute * 60) * 1000
+            // Compute exact epoch ms for hour:minute in IST (UTC+05:30)
+            const IST_OFFSET_MS = 330 * 60_000
+            const nowIst = new Date(Date.now() + IST_OFFSET_MS)
+            const startIstMidnightUtcMs = Date.UTC(
+                nowIst.getUTCFullYear(),
+                nowIst.getUTCMonth(),
+                nowIst.getUTCDate() + daysFromNow,
+                hour,
+                minute,
+                0,
+                0
+            )
+            const startMs = startIstMidnightUtcMs - IST_OFFSET_MS
             const timeLabel = `${hour.toString().padStart(2, "0")}:${minute.toString().padStart(2, "0")}`
             const dayLabel = daysFromNow === 0 ? "today" : daysFromNow === 1 ? "tomorrow" : `in ${daysFromNow} days`
             const confirmMsg = await askSarvam(
@@ -314,8 +352,31 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             return
         }
 
+        if (documentText) {
+            console.log("Asking Sarvam LLM with active document...", targetLang, documentName)
+            const answer = await askSarvam(transcript, targetLang, {
+                documentText,
+                documentName: documentName || "Document",
+                history,
+            })
+            console.log("Answer (Doc):", answer)
+
+            const tts = await generateAndStoreAudio(answer, targetLang)
+
+            res.json({
+                needsSms: false,
+                usedSms: false,
+                usedDocument: true,
+                transcript,
+                answer,
+                languageCode: targetLang,
+                ...tts,
+            })
+            return
+        }
+
         console.log("Asking Sarvam LLM...", targetLang)
-        const answer = await askSarvam(transcript, targetLang)
+        const answer = await askSarvam(transcript, targetLang, { history })
         console.log("Answer:", answer)
 
         const tts = await generateAndStoreAudio(answer, targetLang)
@@ -336,7 +397,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
             details: err?.response?.data || err.message,
         })
     } finally {
-        fs.unlink(audioPath, () => {})
+        fs.unlink(audioPath, () => { })
     }
 })
 
@@ -366,6 +427,7 @@ app.post("/api/voice/answer-with-sms", async (req, res) => {
         const answer = await askSarvam(transcript, targetLang, {
             smsMessages: selected,
             smsPermissionGranted,
+            history: parseHistory(req.body?.history),
         })
         console.log("Answer (SMS):", answer)
 
@@ -402,6 +464,10 @@ app.post("/api/voice/answer-with-calls", async (req, res) => {
     const transcript = typeof req.body?.transcript === "string" ? req.body.transcript.trim() : ""
     const requestedLang = typeof req.body?.languageCode === "string" ? req.body.languageCode : null
     const targetLang = resolveTtsLanguage(requestedLang)
+    const callLogPermissionGranted =
+        typeof req.body?.callLogPermissionGranted === "boolean"
+            ? req.body.callLogPermissionGranted
+            : true
     const callLogs = Array.isArray(req.body?.callLogs)
         ? (req.body.callLogs as CallLogInput[])
         : []
@@ -411,26 +477,65 @@ app.post("/api/voice/answer-with-calls", async (req, res) => {
         return
     }
 
-    const logsText = callLogs
-        .slice(0, 20)
-        .map((c, i) => {
-            const name = c.name || c.number || "Unknown"
-            const when = new Date(c.date).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
-            const dur = c.duration > 0 ? `, ${Math.floor(c.duration / 60)}m ${c.duration % 60}s` : ""
-            return `${i + 1}. ${c.type.toUpperCase()} | ${name} | ${when}${dur}`
-        })
-        .join("\n")
+    const sortedLogs = [...callLogs].sort((a, b) => b.date - a.date).slice(0, 20)
+    const fmtCall = (c: CallLogInput) => {
+        // Show ONLY the name when available so the assistant doesn't read out phone numbers unnecessarily
+        const label = c.name?.trim() ? c.name.trim() : c.number || "Unknown"
+        const when = new Date(c.date).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+        const dur = c.duration > 0 ? `, ${Math.floor(c.duration / 60)}m ${c.duration % 60}s` : ""
+        return `${c.type.toUpperCase()} | ${label} | ${when}${dur}`
+    }
+    const latestOverall = sortedLogs[0]
+    const latestIncoming = sortedLogs.find((c) => c.type === "incoming")
+    const latestOutgoing = sortedLogs.find((c) => c.type === "outgoing")
+    const latestMissed = sortedLogs.find((c) => c.type === "missed" || c.type === "rejected")
+    const nowStr = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+
+    const summaryLines = latestOverall
+        ? [
+            `Current time (IST): ${nowStr}`,
+            `Most recent call overall (#1): ${fmtCall(latestOverall)}`,
+            latestIncoming ? `Most recent incoming call: ${fmtCall(latestIncoming)}` : null,
+            latestOutgoing ? `Most recent outgoing call: ${fmtCall(latestOutgoing)}` : null,
+            latestMissed ? `Most recent missed/rejected call: ${fmtCall(latestMissed)}` : null,
+            "",
+            "All recent calls (newest first):",
+            ...sortedLogs.map((c, i) => `${i + 1}. ${fmtCall(c)}`),
+        ].filter((line): line is string => line !== null)
+        : []
+    const logsText = summaryLines.join("\n")
+
+    console.log(
+        `Answering with Call Log | lang=${targetLang} | perm=${callLogPermissionGranted} | count=${callLogs.length}`
+    )
 
     try {
         const answer = await askSarvam(transcript, targetLang, {
             callLogs: logsText,
+            callLogPermissionGranted,
+            history: parseHistory(req.body?.history),
         })
+        const lowerAnswer = answer.toLowerCase()
+        const matchedCall =
+            sortedLogs.find((c) => {
+                const nameHit = c.name && lowerAnswer.includes(c.name.trim().toLowerCase())
+                const tailDigits = c.number.replace(/\D/g, "").slice(-6)
+                const numHit = tailDigits.length >= 6 && answer.replace(/\D/g, "").includes(tailDigits)
+                return Boolean(nameHit || numHit)
+            }) ?? sortedLogs[0]
+        const mentionedContact = matchedCall
+            ? {
+                name: (matchedCall.name || matchedCall.number || "").trim(),
+                number: matchedCall.number,
+            }
+            : null
         const tts = await generateAndStoreAudio(answer, targetLang)
         res.json({
             transcript,
             answer,
             languageCode: targetLang,
             usedCallLog: true,
+            mentionedContact,
             ...tts,
         })
     } catch (err: any) {
@@ -453,7 +558,11 @@ app.post("/api/voice/answer-with-location", async (req, res) => {
         : "Location permission was denied or location could not be determined."
 
     try {
-        const answer = await askSarvam(transcript, targetLang, { documentText: locationContext, documentName: "Current Location" })
+        const answer = await askSarvam(transcript, targetLang, {
+            documentText: locationContext,
+            documentName: "Current Location",
+            history: parseHistory(req.body?.history),
+        })
         const tts = await generateAndStoreAudio(answer, targetLang)
         res.json({ transcript, answer, languageCode: targetLang, ...tts })
     } catch (err: any) {
@@ -468,16 +577,51 @@ app.post("/api/voice/answer-with-calendar", async (req, res) => {
 
     if (!transcript) { res.status(400).json({ error: "Missing transcript" }); return }
 
+    const IST_OFFSET_MS = 330 * 60_000
+    const istDayKey = (ms: number) => {
+        const d = new Date(ms + IST_OFFSET_MS)
+        const dd = String(d.getUTCDate()).padStart(2, "0")
+        const mm = String(d.getUTCMonth() + 1).padStart(2, "0")
+        return `${dd}/${mm}/${d.getUTCFullYear()}`
+    }
+    const nowMs = Date.now()
+    const todayKey = istDayKey(nowMs)
+    const tomorrowKey = istDayKey(nowMs + 86_400_000)
+    const dayAfterKey = istDayKey(nowMs + 2 * 86_400_000)
+
+    const header = [
+        `Today (IST): ${todayKey}`,
+        `Tomorrow (IST): ${tomorrowKey}`,
+        `Day after tomorrow (IST): ${dayAfterKey}`,
+    ].join("\n")
+
     const calendarContext = events.length === 0
-        ? "No upcoming events found in the user's calendar."
-        : events.slice(0, 15).map((e, i) => {
-            const start = new Date(e.startMs).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+        ? `${header}\n\nNo upcoming events found in the user's calendar.`
+        : `${header}\n\nUpcoming events:\n` + events.slice(0, 20).map((e, i) => {
+            const key = istDayKey(e.startMs)
+            const relTag =
+                key === todayKey
+                    ? "TODAY"
+                    : key === tomorrowKey
+                        ? "TOMORROW"
+                        : key === dayAfterKey
+                            ? "DAY AFTER TOMORROW"
+                            : key
+            const time = new Date(e.startMs).toLocaleTimeString("en-IN", {
+                timeZone: "Asia/Kolkata",
+                hour: "2-digit",
+                minute: "2-digit",
+            })
             const loc = e.location ? ` @ ${e.location}` : ""
-            return `${i + 1}. ${e.title}${loc} — ${e.allDay ? "All day" : start}`
+            return `${i + 1}. [${relTag} · ${key}] ${e.title}${loc} — ${e.allDay ? "All day" : time}`
         }).join("\n")
 
     try {
-        const answer = await askSarvam(transcript, targetLang, { documentText: calendarContext, documentName: "Upcoming Calendar" })
+        const answer = await askSarvam(transcript, targetLang, {
+            documentText: calendarContext,
+            documentName: "Upcoming Calendar",
+            history: parseHistory(req.body?.history),
+        })
         const tts = await generateAndStoreAudio(answer, targetLang)
         res.json({ transcript, answer, languageCode: targetLang, ...tts })
     } catch (err: any) {
@@ -550,7 +694,7 @@ app.post("/api/document", upload.single("file"), async (req, res) => {
             error: err?.response?.data?.error?.message || err?.response?.data?.message || err.message,
         })
     } finally {
-        fs.unlink(filePath, () => {})
+        fs.unlink(filePath, () => { })
     }
 })
 

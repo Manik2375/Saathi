@@ -145,11 +145,11 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.button,
-    lineHeight: 30,
+    lineHeight: 34,
     textAlign: 'center',
     flexShrink: 1,
-    paddingTop: 2,
-    paddingBottom: 2,
+    paddingTop: 4,
+    paddingBottom: 4,
     includeFontPadding: true,
   },
   primaryLabel: {

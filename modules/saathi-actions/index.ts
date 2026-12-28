@@ -300,6 +300,23 @@ export async function setAlarmAsync(label: string, hour: number, minute: number)
 
 // ── Real-time SMS listener ───────────────────────────────────────────────────
 
+export async function getReceiveSmsPermissionAsync(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  try { return await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS); } catch { return false; }
+}
+
+export async function requestReceiveSmsPermissionAsync(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  try {
+    const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS, {
+      title: 'Auto-read OTP SMS Permission',
+      message: 'Allow Saathi to detect incoming OTP and bank alert SMS messages and read them aloud.',
+      buttonPositive: 'Allow', buttonNegative: 'Cancel',
+    });
+    return r === PermissionsAndroid.RESULTS.GRANTED;
+  } catch { return false; }
+}
+
 export interface SmsReceivedEvent {
   address: string;
   body: string;

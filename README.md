@@ -31,26 +31,23 @@ Most people don't need another complicated app. They need a **patient, trusted c
 
 - **11 Indian languages** — Screens, listening, and voice replies in English, Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi, and Odia.
 - **One tap to talk** — Tap the big mic button and hear a short, warm voice reply.
-- **Check bills & SMS** — Ask about due dates, bills, or application numbers. SMS is checked only when you ask.
+- **Calls, contacts & SMS** — Call family, check recent calls (and say *"Call him"* right after), save new numbers, send direct SMS, or share document details—always asking to confirm first.
+- **Bills & auto-read OTP** — Check bills, due dates, and application numbers from SMS on demand, or turn on optional auto-read for incoming OTP alerts in Settings.
 - **Read photos & PDFs** — Snap a photo, pick from Gallery, or share directly from WhatsApp, then ask questions by voice.
-- **Call & send SMS by voice** — Call family or send direct SMS (including document details). Always asks you to confirm first.
-- **Easy on the eyes** — Big text, clear contrast, and large buttons made for older adults.
+- **Alarms, calendar & location** — Set alarms, check or add calendar events for today or tomorrow, and ask *"Where am I?"* by voice.
 
 ---
 
-## How Saathi Differs from ChatGPT, Gemini & Other Assistants
+## How Saathi Differs from ChatGPT & Gemini
 
-General AI assistants are great for open-ended chatting and research—but they live in a separate box from an elder's actual phone and daily life.
+General AI apps are great for chatting, but they don't connect cleanly to an elder's actual phone or everyday tasks.
 
-| | **Saathi** | **ChatGPT / Gemini / Other Chat Apps** |
+| | **Saathi** | **ChatGPT / Gemini** |
 |---|---|---|
-| **Interface** | One calm screen with one big mic button and oversized controls | Dense chat threads, tiny icons, keyboards, and cluttered menus |
-| **Language experience** | Entire app UI, listening, and voice replies adapt to **11 Indian languages** | Often English-first menus with mixed or less natural regional phrasing |
-| **Real phone actions** | Places **direct phone calls** and sends **direct SMS** after a clear confirmation sheet | Cannot directly place calls or send SMS from inside the chat |
-| **SMS & bill awareness** | Reads your **real SMS inbox on demand** to answer bill, due date, PNR, or application number questions | No access to your SMS inbox unless you manually copy-paste messages |
-| **Share-to-read documents** | Share any bill/letter straight from **WhatsApp or Gallery** into Saathi, ask by voice, and forward the summary to family | Requires opening the app, uploading, typing prompts, and copying results back out |
-| **Privacy by design** | SMS messages stay on your phone until you ask an inbox/bill question; mandatory confirmation before calls/SMS | You have to manually decide what personal text to paste into a prompt |
-| **Tone & pacing** | Short, warm, respectful 1–2 sentence spoken answers designed to be heard aloud | Often long, markdown-heavy paragraphs better suited for reading on a laptop |
+| **Built for** | One calm screen, big mic button, large text | Busy chat threads, typing, tiny menus |
+| **Indian languages** | Entire app + voice in **11 Indian languages** | Mostly English-first UI |
+| **Phone actions** | Calls, call history, direct SMS, contacts, alarms, calendar & location | No direct access to phone tasks |
+| **Privacy & safety** | SMS read only on demand; confirmation before calling, saving, or sending | Manual copy-paste into chat |
 
 ---
 
@@ -90,7 +87,7 @@ The server runs on port `3000` (`http://<your-computer-ip>:3000`).
 
 ## Future Scope
 
-- **Smart reminders & medicine alerts** — Set gentle voice reminders for tablets, doctor visits, and bill due dates without navigating a calendar app.
+- **Recurring medicine schedules** — Automated daily pill reminders and follow-up nudges without setting each alarm manually.
 - **Scam & fraud SMS protection** — Automatically warn elders in simple language about suspicious links, fake KYC alerts, and OTP scams.
 - **Contact chooser for duplicate names** — Display a clear, large-button picker whenever more than one contact matches a spoken name (e.g., multiple "Rahul" or "Doctor" entries).
 - **Hosted cloud backend** — Deploy the voice server so families can install Saathi and start using it right away without running a computer on home Wi-Fi.

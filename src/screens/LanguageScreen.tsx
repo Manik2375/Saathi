@@ -169,16 +169,23 @@ const styles = StyleSheet.create({
   stepText: {
     ...typography.label,
     fontSize: 15,
+    lineHeight: 25,
     color: colors.textSecondary,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   title: {
     ...typography.title,
     color: colors.textPrimary,
+    paddingTop: 6,
+    includeFontPadding: true,
   },
   subtitle: {
     ...typography.body,
     color: colors.textSecondary,
     marginTop: spacing.sm,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   list: {
     flex: 1,
@@ -188,13 +195,13 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   optionCard: {
-    minHeight: 74,
+    minHeight: 78,
     backgroundColor: colors.surface,
     borderRadius: radii.lg,
     borderWidth: 1.5,
     borderColor: colors.border,
     paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -216,9 +223,12 @@ const styles = StyleSheet.create({
   },
   nativeName: {
     fontSize: 22,
-    lineHeight: 30,
+    lineHeight: 36,
     fontWeight: '600',
     color: colors.textPrimary,
+    paddingTop: 4,
+    paddingBottom: 2,
+    includeFontPadding: true,
   },
   nativeNameSelected: {
     color: colors.accentDeep,
@@ -226,6 +236,7 @@ const styles = StyleSheet.create({
   englishName: {
     ...typography.body,
     color: colors.textSecondary,
+    includeFontPadding: true,
   },
   checkCircle: {
     width: 34,
@@ -246,6 +257,6 @@ const styles = StyleSheet.create({
   },
   cta: {
     width: '100%',
-    minHeight: 64,
+    minHeight: 68,
   },
 });

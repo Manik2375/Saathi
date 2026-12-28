@@ -18,6 +18,7 @@ import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
+import android.util.Log
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -96,26 +97,89 @@ class SaathiActionsModule : Module() {
     AsyncFunction("saveContact") { name: String, phone: String ->
       val context = appContext.reactContext ?: return@AsyncFunction false
       if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+        Log.w("SaathiActions", "saveContact: WRITE_CONTACTS not granted")
         return@AsyncFunction false
       }
-      return@AsyncFunction try {
+      val cleanedName = name.trim()
+      val cleanedPhone = phone.replace(Regex("[^0-9+]"), "")
+      if (cleanedName.isEmpty() || cleanedPhone.isEmpty()) {
+        return@AsyncFunction false
+      }
+
+      // Prefer ONLY real writable phone/Google accounts — never WhatsApp/Telegram/read-only sync adapters
+      val allowedAccountTypes = setOf(
+        "com.google",
+        "com.xiaomi",
+        "com.android.localphone",
+        "vnd.sec.contact.phone"
+      )
+      var accountType: String? = null
+      var accountName: String? = null
+      try {
+        context.contentResolver.query(
+          ContactsContract.RawContacts.CONTENT_URI,
+          arrayOf(ContactsContract.RawContacts.ACCOUNT_TYPE, ContactsContract.RawContacts.ACCOUNT_NAME),
+          "${ContactsContract.RawContacts.ACCOUNT_TYPE} IS NOT NULL AND ${ContactsContract.RawContacts.ACCOUNT_NAME} IS NOT NULL",
+          null,
+          null
+        )?.use { cursor ->
+          while (cursor.moveToNext()) {
+            val type = cursor.getString(0) ?: continue
+            val acct = cursor.getString(1) ?: continue
+            if (type !in allowedAccountTypes) continue
+            if (accountType == null) {
+              accountType = type
+              accountName = acct
+            }
+            if (type == "com.google") {
+              accountType = type
+              accountName = acct
+              break
+            }
+          }
+        }
+      } catch (e: Exception) {
+        Log.w("SaathiActions", "saveContact: account lookup failed", e)
+      }
+
+      fun tryInsert(acctType: String?, acctName: String?): Boolean {
+        val rawInsert = ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+          .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, acctType)
+          .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, acctName)
+          .build()
         val ops = arrayListOf(
-          ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-            .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-            .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build(),
+          rawInsert,
           ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
             .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
             .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
-            .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name).build(),
+            .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, cleanedName).build(),
           ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
             .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
             .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
-            .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+            .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, cleanedPhone)
             .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE).build()
         )
-        context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
-        true
-      } catch (_: Exception) { false }
+        val batchResults = context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+        val created = batchResults.isNotEmpty() && batchResults[0].uri != null
+        Log.i("SaathiActions", "saveContact inserted=$created account=$acctType name=$cleanedName")
+        return created
+      }
+
+      return@AsyncFunction try {
+        tryInsert(accountType, accountName)
+      } catch (e: Exception) {
+        Log.e("SaathiActions", "saveContact failed for account=$accountType, retrying local", e)
+        if (accountType != null) {
+          try {
+            tryInsert(null, null)
+          } catch (e2: Exception) {
+            Log.e("SaathiActions", "saveContact local retry failed", e2)
+            false
+          }
+        } else {
+          false
+        }
+      }
     }
 
     // ── Calls ────────────────────────────────────────────────────────────────
@@ -150,31 +214,47 @@ class SaathiActionsModule : Module() {
     AsyncFunction("readCallLog") { limit: Int ->
       val context = appContext.reactContext ?: return@AsyncFunction emptyList<Map<String, Any>>()
       if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+        Log.w("SaathiActions", "readCallLog: READ_CALL_LOG not granted")
         return@AsyncFunction emptyList<Map<String, Any>>()
       }
+      val safeLimit = limit.coerceIn(1, 100)
       val results = mutableListOf<Map<String, Any>>()
       val projection = arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION)
-      context.contentResolver.query(
-        CallLog.Calls.CONTENT_URI, projection, null, null,
-        "${CallLog.Calls.DATE} DESC LIMIT ${limit.coerceIn(1, 100)}"
-      )?.use { cursor ->
-        while (cursor.moveToNext()) {
-          val callType = when (cursor.getInt(cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE))) {
-            CallLog.Calls.INCOMING_TYPE -> "incoming"
-            CallLog.Calls.OUTGOING_TYPE -> "outgoing"
-            CallLog.Calls.MISSED_TYPE -> "missed"
-            CallLog.Calls.REJECTED_TYPE -> "rejected"
-            else -> "unknown"
+      try {
+        // Avoid putting LIMIT in sortOrder — Android 10+ rejects it with IllegalArgumentException
+        context.contentResolver.query(
+          CallLog.Calls.CONTENT_URI,
+          projection,
+          null,
+          null,
+          "${CallLog.Calls.DATE} DESC"
+        )?.use { cursor ->
+          val idIdx = cursor.getColumnIndexOrThrow(CallLog.Calls._ID)
+          val numIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
+          val nameIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)
+          val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
+          val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
+          val durIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
+          while (cursor.moveToNext() && results.size < safeLimit) {
+            val callType = when (cursor.getInt(typeIdx)) {
+              CallLog.Calls.INCOMING_TYPE -> "incoming"
+              CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+              CallLog.Calls.MISSED_TYPE -> "missed"
+              CallLog.Calls.REJECTED_TYPE -> "rejected"
+              else -> "unknown"
+            }
+            results.add(mapOf(
+              "id" to (cursor.getString(idIdx) ?: ""),
+              "number" to (cursor.getString(numIdx) ?: ""),
+              "name" to (cursor.getString(nameIdx) ?: ""),
+              "type" to callType,
+              "date" to cursor.getLong(dateIdx),
+              "duration" to cursor.getInt(durIdx)
+            ))
           }
-          results.add(mapOf(
-            "id" to cursor.getString(cursor.getColumnIndexOrThrow(CallLog.Calls._ID)),
-            "number" to (cursor.getString(cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)) ?: ""),
-            "name" to (cursor.getString(cursor.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)) ?: ""),
-            "type" to callType,
-            "date" to cursor.getLong(cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)),
-            "duration" to cursor.getInt(cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION))
-          ))
         }
+      } catch (e: Exception) {
+        Log.e("SaathiActions", "readCallLog failed", e)
       }
       results
     }
@@ -253,12 +333,21 @@ class SaathiActionsModule : Module() {
         return@AsyncFunction false
       }
       var calId = 1L
+      var foundWritable = false
       context.contentResolver.query(
         CalendarContract.Calendars.CONTENT_URI,
         arrayOf(CalendarContract.Calendars._ID),
-        "${CalendarContract.Calendars.VISIBLE} = 1",
+        "${CalendarContract.Calendars.VISIBLE} = 1 AND ${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ${CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR}",
         null, null
-      )?.use { if (it.moveToFirst()) calId = it.getLong(0) }
+      )?.use { if (it.moveToFirst()) { calId = it.getLong(0); foundWritable = true } }
+      if (!foundWritable) {
+        context.contentResolver.query(
+          CalendarContract.Calendars.CONTENT_URI,
+          arrayOf(CalendarContract.Calendars._ID),
+          "${CalendarContract.Calendars.VISIBLE} = 1",
+          null, null
+        )?.use { if (it.moveToFirst()) calId = it.getLong(0) }
+      }
 
       return@AsyncFunction try {
         val values = ContentValues().apply {

@@ -5,6 +5,11 @@ const SERVER_URL_KEY = '@saathi/server_url';
 // Default points to the dev laptop's LAN IP so a physical phone on the same Wi-Fi connects immediately.
 export const DEFAULT_SERVER_URL = 'http://192.168.1.8:3000';
 
+export interface ChatHistoryItem {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface SmsPayloadItem {
   address: string;
   body: string;
@@ -18,6 +23,8 @@ export interface VoiceApiResponse {
   languageCode: string | null;
   action?: 'readSms' | 'call' | 'message' | 'call_log' | 'location_share' | 'calendar_read' | 'calendar_add' | 'set_reminder' | 'save_contact' | null;
   contactQuery?: string;
+  contactNumber?: string;
+  mentionedContact?: { name: string; number: string } | null;
   channel?: 'whatsapp' | 'sms';
   messageText?: string;
   needsSms?: boolean;
@@ -86,7 +93,9 @@ export function uploadVoiceAudio(
   audioUri: string,
   serverUrl: string,
   languageCode?: string | null,
-  documentContext?: { text: string; name: string } | null
+  documentContext?: { text: string; name: string } | null,
+  lastContact?: { name: string; number?: string } | null,
+  history?: ChatHistoryItem[]
 ): Promise<VoiceApiResponse> {
   const baseUrl = normalizeServerUrl(serverUrl);
 
@@ -141,6 +150,10 @@ export function uploadVoiceAudio(
           contactQuery:
             typeof (payload as { contactQuery?: unknown })?.contactQuery === 'string'
               ? (payload as { contactQuery: string }).contactQuery
+              : undefined,
+          contactNumber:
+            typeof (payload as { contactNumber?: unknown })?.contactNumber === 'string'
+              ? (payload as { contactNumber: string }).contactNumber
               : undefined,
           channel:
             (payload as { channel?: string })?.channel === 'sms'
@@ -198,6 +211,15 @@ export function uploadVoiceAudio(
       formData.append('documentText', documentContext.text);
       formData.append('documentName', documentContext.name || 'Document');
     }
+    if (lastContact?.name) {
+      formData.append('lastContactName', lastContact.name);
+      if (lastContact.number) {
+        formData.append('lastContactNumber', lastContact.number);
+      }
+    }
+    if (history && history.length > 0) {
+      formData.append('history', JSON.stringify(history.slice(-2)));
+    }
 
     xhr.send(formData);
   });
@@ -210,6 +232,7 @@ export async function answerVoiceWithSms(params: {
   searchTerms: string[];
   smsMessages: SmsPayloadItem[];
   smsPermissionGranted: boolean;
+  history?: ChatHistoryItem[];
 }): Promise<VoiceApiResponse> {
   const baseUrl = normalizeServerUrl(params.serverUrl);
   const controller = new AbortController();
@@ -225,6 +248,7 @@ export async function answerVoiceWithSms(params: {
         searchTerms: params.searchTerms,
         smsMessages: params.smsMessages,
         smsPermissionGranted: params.smsPermissionGranted,
+        history: params.history?.slice(-2),
       }),
       signal: controller.signal,
     });
@@ -405,6 +429,8 @@ export async function answerVoiceWithCallLog(params: {
   transcript: string;
   languageCode?: string | null;
   callLogs: CallLogPayloadItem[];
+  callLogPermissionGranted?: boolean;
+  history?: ChatHistoryItem[];
 }): Promise<VoiceApiResponse> {
   const baseUrl = normalizeServerUrl(params.serverUrl);
   const controller = new AbortController();
@@ -418,6 +444,8 @@ export async function answerVoiceWithCallLog(params: {
         transcript: params.transcript,
         languageCode: params.languageCode,
         callLogs: params.callLogs,
+        callLogPermissionGranted: params.callLogPermissionGranted ?? true,
+        history: params.history?.slice(-2),
       }),
       signal: controller.signal,
     });
@@ -427,6 +455,7 @@ export async function answerVoiceWithCallLog(params: {
       answer?: string;
       audioUrl?: string | null;
       languageCode?: string | null;
+      mentionedContact?: { name?: string; number?: string } | null;
       error?: string;
       details?: unknown;
     } | null;
@@ -448,11 +477,18 @@ export async function answerVoiceWithCallLog(params: {
         : `${baseUrl}${rawAudioUrl.startsWith('/') ? '' : '/'}${rawAudioUrl}`
       : null;
 
+    const rawMentioned = payload?.mentionedContact;
+    const mentionedContact =
+      rawMentioned && typeof rawMentioned.name === 'string' && typeof rawMentioned.number === 'string'
+        ? { name: rawMentioned.name, number: rawMentioned.number }
+        : null;
+
     return {
       transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
       answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
       audioUrl: resolvedAudioUrl,
       languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
+      mentionedContact,
     };
   } catch (err: unknown) {
     if (err instanceof Error && err.name === 'AbortError') {
@@ -471,6 +507,7 @@ export async function answerVoiceWithLocation(params: {
   lat: number | null;
   lng: number | null;
   address?: string;
+  history?: ChatHistoryItem[];
 }): Promise<VoiceApiResponse> {
   const baseUrl = normalizeServerUrl(params.serverUrl);
   const controller = new AbortController();
@@ -486,6 +523,7 @@ export async function answerVoiceWithLocation(params: {
         lat: params.lat,
         lng: params.lng,
         address: params.address ?? '',
+        history: params.history?.slice(-2),
       }),
       signal: controller.signal,
     });
@@ -528,6 +566,7 @@ export async function answerVoiceWithCalendar(params: {
   transcript: string;
   languageCode?: string | null;
   events: CalendarEventPayload[];
+  history?: ChatHistoryItem[];
 }): Promise<VoiceApiResponse> {
   const baseUrl = normalizeServerUrl(params.serverUrl);
   const controller = new AbortController();
@@ -541,6 +580,7 @@ export async function answerVoiceWithCalendar(params: {
         transcript: params.transcript,
         languageCode: params.languageCode,
         events: params.events,
+        history: params.history?.slice(-2),
       }),
       signal: controller.signal,
     });

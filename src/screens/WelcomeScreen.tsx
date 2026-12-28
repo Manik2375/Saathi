@@ -126,9 +126,12 @@ const styles = StyleSheet.create({
   brandLabel: {
     ...typography.label,
     fontSize: 17,
+    lineHeight: 28,
     fontWeight: '600',
-    letterSpacing: 0.8,
+    letterSpacing: 0.4,
     color: colors.textPrimary,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   centerContent: {
     alignItems: 'center',
@@ -166,19 +169,24 @@ const styles = StyleSheet.create({
     ...typography.hero,
     color: colors.textPrimary,
     textAlign: 'center',
+    paddingTop: 8,
+    paddingBottom: 4,
+    includeFontPadding: true,
   },
   subtitle: {
     ...typography.subtitle,
     color: colors.textSecondary,
     textAlign: 'center',
-    marginTop: spacing.lg,
+    marginTop: spacing.md,
+    paddingTop: 2,
     maxWidth: 320,
+    includeFontPadding: true,
   },
   footer: {
     width: '100%',
   },
   cta: {
     width: '100%',
-    minHeight: 64,
+    minHeight: 68,
   },
 });

@@ -28,7 +28,8 @@
         "android.permission.WRITE_CALENDAR",
         "android.permission.RECEIVE_SMS",
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.WRITE_CONTACTS"
+        "android.permission.WRITE_CONTACTS",
+        "com.android.alarm.permission.SET_ALARM"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#F8F7F4",

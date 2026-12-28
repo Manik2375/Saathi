@@ -316,10 +316,14 @@ const styles = StyleSheet.create({
   stepText: {
     ...typography.label,
     color: colors.textSecondary,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   title: {
     ...typography.title,
     color: colors.textPrimary,
+    paddingTop: 6,
+    includeFontPadding: true,
   },
   subtitle: {
     ...typography.body,
@@ -370,17 +374,21 @@ const styles = StyleSheet.create({
   rowTitle: {
     ...typography.cardTitle,
     color: colors.textPrimary,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   rowDescription: {
     ...typography.label,
     color: colors.textSecondary,
     marginTop: 2,
+    includeFontPadding: true,
   },
   statusPill: {
-    minWidth: 84,
-    minHeight: 42,
+    minWidth: 86,
+    minHeight: 46,
     borderRadius: radii.pill,
     paddingHorizontal: spacing.md,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

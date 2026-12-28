@@ -28,10 +28,16 @@ export type AssistantIntentKind =
   | "set_reminder"
   | "save_contact";
 
+export interface LastContactContext {
+  name: string;
+  number?: string;
+}
+
 export interface AssistantIntentResult {
   intent: AssistantIntentKind;
   searchTerms: string[];
   contactQuery?: string;
+  useLastContact?: boolean;
   channel?: "whatsapp" | "sms";
   messageDraft?: string;
   reminderLabel?: string;
@@ -81,10 +87,21 @@ User said: "${userMessage}"`;
 
 async function extractActionDetails(
   userMessage: string,
-  intent: "call" | "message"
-): Promise<{ contactQuery: string; searchTerms: string[]; messageDraft: string }> {
-  const prompt = `Extract the details for a "${intent}" request:
-- "contactQuery": the person's name/relation as spoken.
+  intent: "call" | "message",
+  lastContact?: LastContactContext | null
+): Promise<{
+  contactQuery: string;
+  searchTerms: string[];
+  messageDraft: string;
+  useLastContact: boolean;
+}> {
+  const lastContactHint = lastContact?.name
+    ? `\nMost recently discussed contact (from previous turn / call log): "${lastContact.name}"${lastContact.number ? ` (${lastContact.number})` : ""}.`
+    : "";
+
+  const prompt = `Extract the details for a "${intent}" request:${lastContactHint}
+- "contactQuery": the person's name/relation as spoken. IMPORTANT: if the user uses a pronoun or back-reference instead of a name (e.g. "him", "her", "them", "that person", "call back", "उसे", "उसको", "उनको", "उन्हें", "इसे", "वापस कॉल करो", "त्याला", "तिला", "அவருக்கு", "అతనికి", "ওকে") and a recently discussed contact is given above, set "contactQuery" to that exact contact name and set "useLastContact": true.
+- "useLastContact": true ONLY if resolving a pronoun/back-reference to the recently discussed contact above; otherwise false.
 - "searchTerms": English/Latin transliterated variations of that name (for example "प्रिया" -> ["priya"], "रोहन" -> ["rohan"]) so Android contacts can match Latin names.
 - "messageDraft": ${
     intent === "message"
@@ -93,7 +110,7 @@ async function extractActionDetails(
   }
 
 Return ONLY valid JSON:
-{"contactQuery":"","searchTerms":[],"messageDraft":""}
+{"contactQuery":"","searchTerms":[],"messageDraft":"","useLastContact":false}
 
 User said: "${userMessage}"`;
 
@@ -106,20 +123,26 @@ User said: "${userMessage}"`;
         },
         { role: "user", content: prompt },
       ],
-      120,
+      140,
       0
     );
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
-      return { contactQuery: "", searchTerms: [], messageDraft: "" };
+      return { contactQuery: "", searchTerms: [], messageDraft: "", useLastContact: false };
     }
     const parsed = JSON.parse(jsonMatch[0]) as {
       contactQuery?: unknown;
       searchTerms?: unknown;
       messageDraft?: unknown;
+      useLastContact?: unknown;
     };
+    const useLastContact = Boolean(parsed.useLastContact && lastContact?.name);
     const contactQuery =
-      typeof parsed.contactQuery === "string" ? parsed.contactQuery.trim() : "";
+      useLastContact && lastContact?.name
+        ? lastContact.name
+        : typeof parsed.contactQuery === "string"
+          ? parsed.contactQuery.trim()
+          : "";
     const terms = Array.isArray(parsed.searchTerms)
       ? parsed.searchTerms
           .filter((item): item is string => typeof item === "string" && item.trim().length >= 1)
@@ -133,9 +156,10 @@ User said: "${userMessage}"`;
       contactQuery,
       searchTerms: terms.length > 0 ? terms : contactQuery ? [contactQuery.toLowerCase()] : [],
       messageDraft,
+      useLastContact,
     };
   } catch {
-    return { contactQuery: "", searchTerms: [], messageDraft: "" };
+    return { contactQuery: "", searchTerms: [], messageDraft: "", useLastContact: false };
   }
 }
 
@@ -146,7 +170,7 @@ export async function extractReminderDetails(
   const timeStr = now.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true });
   const prompt = `Current IST time: ${timeStr}. Extract alarm/reminder details from this voice request.
 Defaults: "morning"=8:00, "evening"=18:00, "night"=21:00, "afternoon"=14:00, "subah"=8:00, "shaam"=18:00, "raat"=21:00.
-Return ONLY valid JSON: {"label":"<reminder purpose in English>","hour":<0-23>,"minute":<0-59>}
+Return ONLY valid JSON: {"label":"<short reminder purpose in the same language the user spoke>","hour":<0-23>,"minute":<0-59>}
 User said: "${text}"`;
   try {
     const raw = await callChat([
@@ -172,7 +196,7 @@ export async function extractCalendarEventDetails(
   const today = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const prompt = `Today is ${today} (IST). Extract calendar event details from this voice request.
 "kal"/"tomorrow"=1, "parso"/"day after"=2. Named weekdays: nearest future occurrence.
-Return ONLY valid JSON: {"title":"<event title>","daysFromNow":<0=today,1=tomorrow,...>,"hour":<0-23>,"minute":<0-59>,"durationMinutes":<default 60>}
+Return ONLY valid JSON: {"title":"<event title in the exact same language the user spoke>","daysFromNow":<0=today,1=tomorrow,...>,"hour":<0-23>,"minute":<0-59>,"durationMinutes":<default 60>}
 User said: "${text}"`;
   try {
     const raw = await callChat([
@@ -194,22 +218,42 @@ User said: "${text}"`;
   }
 }
 
+function normalizeToAsciiDigits(input: string): string {
+  // Convert Indic numeral blocks (Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam) to 0-9
+  return input.replace(/[\u0966-\u096F\u09E6-\u09EF\u0A66-\u0A6F\u0AE6-\u0AEF\u0B66-\u0B6F\u0BE6-\u0BEF\u0C66-\u0C6F\u0CE6-\u0CEF\u0D66-\u0D6F]/g, (ch) => {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x0966 && code <= 0x096F) return String(code - 0x0966);
+    if (code >= 0x09E6 && code <= 0x09EF) return String(code - 0x09E6);
+    if (code >= 0x0A66 && code <= 0x0A6F) return String(code - 0x0A66);
+    if (code >= 0x0AE6 && code <= 0x0AEF) return String(code - 0x0AE6);
+    if (code >= 0x0B66 && code <= 0x0B6F) return String(code - 0x0B66);
+    if (code >= 0x0BE6 && code <= 0x0BEF) return String(code - 0x0BE6);
+    if (code >= 0x0C66 && code <= 0x0C6F) return String(code - 0x0C66);
+    if (code >= 0x0CE6 && code <= 0x0CEF) return String(code - 0x0CE6);
+    return String(code - 0x0D66);
+  });
+}
+
 export async function extractSaveContactDetails(
   text: string
 ): Promise<{ name: string; phone: string }> {
-  const prompt = `Extract the person's name and phone number from this voice request. Phone number may be spoken digit by digit.
-Return ONLY valid JSON: {"name":"<full name>","phone":"<digits only, 10+ chars>"}
+  const normalizedText = normalizeToAsciiDigits(text);
+  const prompt = `Extract the person's name and phone number from this voice request. Phone number may be spoken digit by digit in English or an Indian language.
+Return ONLY valid JSON: {"name":"<name in the language spoken>","phone":"<ASCII digits 0-9 only, optional leading +>"}
 If you cannot find a clear name or phone number, return {"name":"","phone":""}
-User said: "${text}"`;
+User said: "${normalizedText}"`;
   try {
     const raw = await callChat([
       { role: "system", content: "You extract contact name and phone number as strict JSON only." },
       { role: "user", content: prompt },
-    ], 60, 0);
+    ], 80, 0);
     const m = raw.match(/\{[\s\S]*\}/);
     if (!m) return { name: "", phone: "" };
     const p = JSON.parse(m[0]) as { name?: unknown; phone?: unknown };
-    const phone = typeof p.phone === "string" ? p.phone.replace(/\D/g, "") : "";
+    const rawPhone = typeof p.phone === "string" ? normalizeToAsciiDigits(p.phone) : "";
+    const hasPlus = rawPhone.trim().startsWith("+");
+    const digits = rawPhone.replace(/\D/g, "");
+    const phone = hasPlus ? `+${digits}` : digits;
     return {
       name: typeof p.name === "string" ? p.name.trim() : "",
       phone,
@@ -221,7 +265,8 @@ User said: "${text}"`;
 
 export async function detectAssistantIntent(
   userMessage: string,
-  hasActiveDocument: boolean
+  hasActiveDocument: boolean,
+  lastContact?: LastContactContext | null
 ): Promise<AssistantIntentResult> {
   const text = userMessage.trim();
   if (!text) {
@@ -266,11 +311,27 @@ export async function detectAssistantIntent(
 
     if (prism.intent === "save_contact") {
       const contact = await extractSaveContactDetails(text);
-      if (!contact.name || contact.phone.length < 10) return { intent: "chat", searchTerms: [] };
+      const digitCount = contact.phone.replace(/\D/g, "").length;
+      if (!contact.name && lastContact?.name && digitCount >= 7) {
+        return {
+          intent: "save_contact",
+          searchTerms: [],
+          saveContactName: lastContact.name,
+          saveContactPhone: contact.phone,
+        };
+      }
+      if (!contact.name || digitCount < 7) {
+        console.warn("save_contact skipped — incomplete details:", contact);
+        return { intent: "chat", searchTerms: [] };
+      }
       return { intent: "save_contact", searchTerms: [], saveContactName: contact.name, saveContactPhone: contact.phone };
     }
 
-    const details = await extractActionDetails(text, prism.intent as "call" | "message");
+    const details = await extractActionDetails(
+      text,
+      prism.intent as "call" | "message",
+      lastContact
+    );
     if (!details.contactQuery) {
       return { intent: "chat", searchTerms: [] };
     }
@@ -279,6 +340,7 @@ export async function detectAssistantIntent(
       intent: prism.intent,
       contactQuery: details.contactQuery,
       searchTerms: details.searchTerms,
+      useLastContact: details.useLastContact,
       channel: prism.channel,
       messageDraft: details.messageDraft,
     };
@@ -287,13 +349,14 @@ export async function detectAssistantIntent(
       "Prism unavailable, falling back to sarvam-105b intent:",
       err?.response?.data || err?.message
     );
-    return detectAssistantIntentWithLlm(text, hasActiveDocument);
+    return detectAssistantIntentWithLlm(text, hasActiveDocument, lastContact);
   }
 }
 
 async function detectAssistantIntentWithLlm(
   text: string,
-  hasActiveDocument: boolean
+  hasActiveDocument: boolean,
+  lastContact?: LastContactContext | null
 ): Promise<AssistantIntentResult> {
 
   const prompt = `Classify the user's voice request into ONE intent:
@@ -311,7 +374,7 @@ async function detectAssistantIntentWithLlm(
 activeDocument=${hasActiveDocument}
 
 Rules:
-- For "call" or "message", ALWAYS provide "contactQuery" (the person's name/relation as spoken) AND put English/Latin transliterated variations of that name in "searchTerms" (for example if user said "प्रिया" or "रोहन", put ["priya"] or ["rohan"] so Android contacts can match Latin names).
+- For "call" or "message", ALWAYS provide "contactQuery" (the person's name/relation as spoken) AND put English/Latin transliterated variations of that name in "searchTerms" (for example if user said "प्रिया" or "रोहन", put ["priya"] or ["rohan"] so Android contacts can match Latin names).${lastContact?.name ? ` If the user says a pronoun like "him"/"her"/"them"/"उसे"/"उनको"/"उसको", use "${lastContact.name}".` : ""}
 - For "message", set "channel" to "sms" by default (so messages send directly via SMS without extra taps). ONLY set "channel" to "whatsapp" if the user explicitly asks for WhatsApp.
 - For "message", set "messageDraft" to the short message the user asked to send (leave "" if they asked to send details from the active document so it can be generated from the document).
 
@@ -471,6 +534,7 @@ Identity & grammar (very important):
 
 Language:
 - ${languageRule}
+- Always write numbers and digits using standard Western numerals (0, 1, 2, 3, 4, 5, 6, 7, 8, 9), never native script numerals.
 
 How to speak:
 - Be kind, respectful, cheerful, and reassuring — like a caring younger brother or son helping out.
@@ -485,7 +549,8 @@ How to speak:
 
 Active document context (extracted from the user's photo or PDF):
 ${documentBlock}
-- Answer the user's question accurately using ONLY the facts in this document when relevant. If the asked detail is not present in the document, gently say you did not find it in this document.`;
+- Answer the user's question accurately using ONLY the facts in this document when relevant. If the asked detail is not present in the document, gently say you did not find it in this document.
+- If this context is the user's calendar and the user asks about a specific day (such as today, tomorrow, or a specific date), mention ONLY the events on that requested day — do not mention events from other days. If there are no events on that requested day, say so simply.`;
   }
 
   if (smsBlock) {
@@ -493,7 +558,8 @@ ${documentBlock}
 
 Real SMS inbox context:
 ${smsBlock}
-- Use ONLY facts present in the SMS messages above. If the requested number/information is not found in these messages, clearly and gently tell the user you checked their recent SMS messages and did not find it.`;
+- Use ONLY facts present in the SMS messages above. If the requested number/information is not found in these messages, clearly and gently tell the user you checked their recent SMS messages and did not find it.
+- When mentioning who sent an SMS, if a sender name is available, say ONLY the name (do NOT read out the phone number unless there is no name or the user specifically asks for the number).`;
   }
 
   if (callLogsBlock) {
@@ -501,7 +567,8 @@ ${smsBlock}
 
 Recent call history (from the user's phone):
 ${callLogsBlock}
-- Answer the user's question about their call history using ONLY the entries above (name, number, date, type, duration). If information is not present, say so gently.`;
+- You DO have access to the call history above. Answer the user's question directly and warmly using ONLY the entries above (name, number, date, type, duration). Never say you lack access to call history when entries are listed above.
+- If a contact name is present, say ONLY the name — do NOT read out the phone number unless no name is saved or the user specifically asks for the number.`;
   }
 
   return prompt;
@@ -677,6 +744,30 @@ function formatSmsContext(
     .join("\n");
 }
 
+export interface ChatHistoryItem {
+  role: "user" | "assistant";
+  content: string;
+}
+
+const MAX_HISTORY_MESSAGES = 2;
+
+function sanitizeHistory(history?: ChatHistoryItem[], maxMessages = MAX_HISTORY_MESSAGES): ChatHistoryItem[] {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  const cleaned = history
+    .filter(
+      (item): item is ChatHistoryItem =>
+        Boolean(item) &&
+        (item.role === "user" || item.role === "assistant") &&
+        typeof item.content === "string" &&
+        item.content.trim().length > 0
+    )
+    .map((item) => ({
+      role: item.role,
+      content: item.content.trim().slice(0, 500),
+    }));
+  return cleaned.slice(-maxMessages);
+}
+
 export async function askSarvam(
   userMessage: string,
   languageCode?: string | null,
@@ -686,6 +777,8 @@ export async function askSarvam(
     documentText?: string;
     documentName?: string;
     callLogs?: string;
+    callLogPermissionGranted?: boolean;
+    history?: ChatHistoryItem[];
   }
 ): Promise<string> {
   const smsBlock =
@@ -698,7 +791,14 @@ export async function askSarvam(
     ? `Document name: ${options?.documentName || "Shared document"}\n\n${trimmedDoc.slice(0, 8000)}`
     : undefined;
 
-  const callLogsBlock = options?.callLogs?.trim() || undefined;
+  const callLogsBlock =
+    options && typeof options.callLogPermissionGranted === "boolean"
+      ? !options.callLogPermissionGranted
+        ? "The user has NOT granted Call Log permission yet. Kindly ask them to allow Call Log permission in Saathi Settings."
+        : options.callLogs?.trim() || "Call Log permission is granted, and no recent calls were found on the device."
+      : options?.callLogs?.trim() || undefined;
+
+  const safeHistory = sanitizeHistory(options?.history);
 
   return callChat(
     [
@@ -706,6 +806,7 @@ export async function askSarvam(
         role: "system",
         content: buildSystemPrompt(languageCode, smsBlock, documentBlock, callLogsBlock),
       },
+      ...safeHistory,
       {
         role: "user",
         content: userMessage,

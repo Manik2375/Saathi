@@ -44,6 +44,7 @@ export function ConfirmActionSheet({
   const isSaveContact = action.kind === 'save_contact';
   const isCalendarAdd = action.kind === 'calendar_add';
   const isSetReminder = action.kind === 'set_reminder';
+  const isLocationShare = action.kind === 'location_share';
   const contactName =
     action.id === 'preview-call' || action.id === 'preview-whatsapp'
       ? strings.familyContact
@@ -51,18 +52,32 @@ export function ConfirmActionSheet({
   const title = isCall
     ? strings.callTitle(contactName)
     : isSms
-      ? `SMS ${contactName}?`
+      ? strings.smsTitle(contactName)
       : isSaveContact
-        ? `Save ${contactName}?`
+        ? strings.saveContactTitle(contactName)
         : isCalendarAdd
-          ? `Add to Calendar?`
+          ? strings.calendarAddTitle(contactName)
           : isSetReminder
-            ? `Set Alarm?`
-            : strings.whatsappTitle(contactName);
+            ? strings.alarmTitle(action.detail)
+            : isLocationShare
+              ? strings.locationShareTitle(contactName)
+              : strings.whatsappTitle(contactName);
   const relation =
     action.id === 'preview-call' || action.id === 'preview-whatsapp'
       ? strings.previewRelation
-      : action.relation;
+      : isCall
+        ? strings.relationCall
+        : isSms
+          ? strings.relationSms
+          : isSaveContact
+            ? strings.relationNewContact
+            : isCalendarAdd
+              ? strings.relationCalendarEvent
+              : isSetReminder
+                ? strings.relationAlarm
+                : isLocationShare
+                  ? action.relation
+                  : strings.relationWhatsapp;
   const detail =
     action.id === 'preview-call'
       ? strings.noCallDetail
@@ -73,7 +88,17 @@ export function ConfirmActionSheet({
     action.id === 'preview-whatsapp'
       ? strings.sampleMessage
       : action.messagePreview;
-  const confirmLabel = isCall ? strings.yesCall : action.confirmLabel ?? strings.yesSend;
+  const confirmLabel = isCall
+    ? strings.yesCall
+    : isSaveContact
+      ? strings.yesSave
+      : isCalendarAdd
+        ? strings.yesAddEvent
+        : isSetReminder
+          ? strings.yesSetAlarm
+          : isLocationShare
+            ? strings.yesShare
+            : strings.yesSend;
   const cancelLabel = strings.cancel;
 
   const iconName: React.ComponentProps<typeof Feather>['name'] = isCall
@@ -86,7 +111,9 @@ export function ConfirmActionSheet({
           ? 'calendar'
           : isSetReminder
             ? 'clock'
-            : 'message-circle';
+            : isLocationShare
+              ? 'map-pin'
+              : 'message-circle';
 
   return (
     <Modal
@@ -153,7 +180,19 @@ export function ConfirmActionSheet({
               style={styles.hugeButton}
               leftIcon={
                 <Feather
-                  name={isCall ? 'phone' : isSaveContact ? 'user-plus' : isCalendarAdd ? 'calendar' : isSetReminder ? 'clock' : 'send'}
+                  name={
+                    isCall
+                      ? 'phone'
+                      : isSaveContact
+                        ? 'user-plus'
+                        : isCalendarAdd
+                          ? 'calendar'
+                          : isSetReminder
+                            ? 'clock'
+                            : isLocationShare
+                              ? 'map-pin'
+                              : 'send'
+                  }
                   size={20}
                   color={colors.white}
                 />
@@ -202,16 +241,23 @@ const styles = StyleSheet.create({
   },
   title: {
     ...typography.title,
-    fontSize: 27,
-    lineHeight: 34,
+    fontSize: 26,
+    lineHeight: 42,
     color: colors.textPrimary,
     textAlign: 'center',
+    paddingTop: 6,
+    paddingBottom: 2,
+    includeFontPadding: true,
   },
   subtitle: {
     ...typography.body,
+    fontSize: 19,
+    lineHeight: 32,
     color: colors.textSecondary,
     textAlign: 'center',
     marginTop: spacing.xs,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   previewBox: {
     width: '100%',
@@ -225,8 +271,12 @@ const styles = StyleSheet.create({
   },
   previewText: {
     ...typography.body,
+    lineHeight: 32,
     color: colors.textPrimary,
     textAlign: 'center',
+    paddingTop: 2,
+    paddingBottom: 2,
+    includeFontPadding: true,
   },
   buttonRow: {
     width: '100%',
@@ -236,7 +286,7 @@ const styles = StyleSheet.create({
   },
   hugeButton: {
     flex: 1,
-    minHeight: Math.max(touchTarget.pillHeight + 6, 68),
-    paddingHorizontal: spacing.lg,
+    minHeight: Math.max(touchTarget.pillHeight + 8, 74),
+    paddingHorizontal: spacing.md,
   },
 });

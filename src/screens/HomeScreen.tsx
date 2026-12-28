@@ -4,10 +4,12 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   Easing,
   FadeIn,
@@ -43,6 +45,7 @@ import {
   getCallPermissionAsync,
   getContactsPermissionAsync,
   getLocationPermissionAsync,
+  getReceiveSmsPermissionAsync,
   getSendSmsPermissionAsync,
   getWriteCalendarPermissionAsync,
   getWriteContactsPermissionAsync,
@@ -55,6 +58,7 @@ import {
   requestCallPermissionAsync,
   requestContactsPermissionAsync,
   requestLocationPermissionAsync,
+  requestReceiveSmsPermissionAsync,
   requestSendSmsPermissionAsync,
   requestWriteCalendarPermissionAsync,
   requestWriteContactsPermissionAsync,
@@ -89,6 +93,7 @@ import {
   sendDocumentToBackend,
   sendSmsToBackend,
   uploadVoiceAudio,
+  type ChatHistoryItem,
 } from '../services/api';
 import {
   formatDuration,
@@ -113,6 +118,19 @@ import type {
   LanguageCode,
   PendingAction,
 } from '../types/assistant';
+
+const OTP_READER_KEY = '@saathi/otp_reader_enabled';
+
+function formatIstNumeric(ms: number): string {
+  // Always use Western digits (0-9) and avoid English month/weekday names
+  const ist = new Date(ms + 330 * 60_000);
+  const dd = String(ist.getUTCDate()).padStart(2, '0');
+  const mm = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = ist.getUTCFullYear();
+  const hh = String(ist.getUTCHours()).padStart(2, '0');
+  const min = String(ist.getUTCMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} · ${hh}:${min}`;
+}
 
 const RECORDING_OPTIONS: RecordingOptions = {
   ...RecordingPresets.HIGH_QUALITY,
@@ -161,10 +179,55 @@ export function HomeScreen({
   const [isCheckingSms, setIsCheckingSms] = useState(false);
   const [isReadingDoc, setIsReadingDoc] = useState(false);
   const [activeDocument, setActiveDocument] = useState<ActiveDocument | null>(null);
+  const [lastContact, setLastContact] = useState<{ name: string; number?: string } | null>(null);
+  const [chatHistory, setChatHistory] = useState<ChatHistoryItem[]>([]);
   const [activityCard, setActivityCard] = useState<ActivityCardData | null>(null);
+
+  const appendHistoryTurn = useCallback((userText?: string, assistantText?: string) => {
+    const u = userText?.trim() ?? '';
+    const a = assistantText?.trim() ?? '';
+    if (!u && !a) return;
+    setChatHistory((prev) => {
+      const next = [...prev];
+      if (u) next.push({ role: 'user', content: u.slice(0, 500) });
+      if (a) next.push({ role: 'assistant', content: a.slice(0, 500) });
+      return next.slice(-2); // Last 2 messages (1 user + 1 assistant)
+    });
+  }, []);
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<PendingAction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [otpReaderEnabled, setOtpReaderEnabled] = useState(false);
+  const [featurePerms, setFeaturePerms] = useState({
+    callLog: false,
+    location: false,
+    calendar: false,
+    writeContacts: false,
+    receiveSms: false,
+  });
+  const [featurePopup, setFeaturePopup] = useState<{
+    title: string;
+    message: string;
+    tone: 'success' | 'info' | 'warning';
+  } | null>(null);
+
+  const syncFeaturePermissions = useCallback(async () => {
+    const [callLog, location, readCal, writeCal, writeContacts, receiveSms] = await Promise.all([
+      getCallLogPermissionAsync(),
+      getLocationPermissionAsync(),
+      getCalendarPermissionAsync(),
+      getWriteCalendarPermissionAsync(),
+      getWriteContactsPermissionAsync(),
+      getReceiveSmsPermissionAsync(),
+    ]);
+    setFeaturePerms({
+      callLog,
+      location,
+      calendar: readCal && writeCal,
+      writeContacts,
+      receiveSms,
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -174,10 +237,22 @@ export function HomeScreen({
         setServerUrlDraft(url);
       }
     });
+    void AsyncStorage.getItem(OTP_READER_KEY).then((val) => {
+      if (active && val === 'true') {
+        setOtpReaderEnabled(true);
+      }
+    });
+    void syncFeaturePermissions();
     return () => {
       active = false;
     };
-  }, []);
+  }, [syncFeaturePermissions]);
+
+  useEffect(() => {
+    if (settingsOpen) {
+      void syncFeaturePermissions();
+    }
+  }, [settingsOpen, syncFeaturePermissions]);
 
   useEffect(() => {
     return () => {
@@ -275,8 +350,9 @@ export function HomeScreen({
     [player, playerStatus.playing, replyPlayer]
   );
 
-  // Real-time SMS OTP listener — auto-reads incoming OTPs/bank alerts via TTS
+  // Real-time SMS OTP listener — active only when user enables Auto-read OTP in Settings
   useEffect(() => {
+    if (!otpReaderEnabled) return;
     const sub = addSmsReceivedListener(async (event) => {
       const isOtp = /\b\d{4,8}\b/.test(event.body) || /otp|verification|password|code/i.test(event.body);
       if (!isOtp) return;
@@ -292,7 +368,133 @@ export function HomeScreen({
       });
     });
     return () => sub?.remove();
-  }, [languageCode, playReplyAudio, serverUrl]);
+  }, [otpReaderEnabled, languageCode, playReplyAudio, serverUrl]);
+
+  const handleToggleOtpReader = useCallback(
+    async (nextValue: boolean) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (!nextValue) {
+        setOtpReaderEnabled(false);
+        await AsyncStorage.setItem(OTP_READER_KEY, 'false').catch(() => {});
+        setFeaturePopup({
+          title: strings.home.settings.otpOffTitle,
+          message: strings.home.settings.otpOffBody,
+          tone: 'info',
+        });
+        return;
+      }
+
+      const granted =
+        (await getReceiveSmsPermissionAsync()) || (await requestReceiveSmsPermissionAsync());
+      await syncFeaturePermissions();
+      if (!granted) {
+        setOtpReaderEnabled(false);
+        await AsyncStorage.setItem(OTP_READER_KEY, 'false').catch(() => {});
+        setFeaturePopup({
+          title: strings.home.settings.otpPermTitle,
+          message: strings.home.settings.otpPermBody,
+          tone: 'warning',
+        });
+        return;
+      }
+
+      setOtpReaderEnabled(true);
+      await AsyncStorage.setItem(OTP_READER_KEY, 'true').catch(() => {});
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setFeaturePopup({
+        title: strings.home.settings.otpOnTitle,
+        message: strings.home.settings.otpOnBody,
+        tone: 'success',
+      });
+    },
+    [strings.home.settings, syncFeaturePermissions]
+  );
+
+  const handleToggleFeaturePermission = useCallback(
+    async (feature: 'callLog' | 'location' | 'calendar' | 'writeContacts') => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (feature === 'callLog') {
+        const granted =
+          (await getCallLogPermissionAsync()) || (await requestCallLogPermissionAsync());
+        await syncFeaturePermissions();
+        if (!granted) {
+          setFeaturePopup({
+            title: strings.home.settings.callLogOffTitle,
+            message: strings.home.settings.callLogOffBody,
+            tone: 'warning',
+          });
+          return;
+        }
+        const logs = await readCallLogAsync(10);
+        setFeaturePopup({
+          title: strings.home.settings.callLogReadyTitle,
+          message: strings.home.settings.callLogReadyBody(logs.length),
+          tone: 'success',
+        });
+        return;
+      }
+
+      if (feature === 'location') {
+        const granted =
+          (await getLocationPermissionAsync()) || (await requestLocationPermissionAsync());
+        await syncFeaturePermissions();
+        if (!granted) {
+          setFeaturePopup({
+            title: strings.home.settings.locationOffTitle,
+            message: strings.home.settings.locationOffBody,
+            tone: 'warning',
+          });
+          return;
+        }
+        const loc = await getLocationAsync();
+        setFeaturePopup({
+          title: loc
+            ? strings.home.settings.locationReadyTitle
+            : strings.home.settings.locationEnabledTitle,
+          message: loc
+            ? strings.home.settings.locationReadyBody(
+                loc.address || `${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`
+              )
+            : strings.home.settings.locationGpsHint,
+          tone: loc ? 'success' : 'info',
+        });
+        return;
+      }
+
+      if (feature === 'calendar') {
+        const readGranted =
+          (await getCalendarPermissionAsync()) || (await requestCalendarPermissionAsync());
+        const writeGranted =
+          readGranted &&
+          ((await getWriteCalendarPermissionAsync()) || (await requestWriteCalendarPermissionAsync()));
+        await syncFeaturePermissions();
+        setFeaturePopup({
+          title: writeGranted
+            ? strings.home.settings.calendarReadyTitle
+            : strings.home.settings.calendarPermTitle,
+          message: writeGranted
+            ? strings.home.settings.calendarReadyBody
+            : strings.home.settings.calendarPermBody,
+          tone: writeGranted ? 'success' : 'warning',
+        });
+        return;
+      }
+
+      const writeContactsGranted =
+        (await getWriteContactsPermissionAsync()) || (await requestWriteContactsPermissionAsync());
+      await syncFeaturePermissions();
+      setFeaturePopup({
+        title: writeContactsGranted
+          ? strings.home.settings.saveContactsReadyTitle
+          : strings.home.settings.saveContactsOffTitle,
+        message: writeContactsGranted
+          ? strings.home.settings.saveContactsReadyBody
+          : strings.home.settings.saveContactsOffBody,
+        tone: writeContactsGranted ? 'success' : 'warning',
+      });
+    },
+    [strings.home.settings, syncFeaturePermissions]
+  );
 
   const sendClipToServer = useCallback(
     async (uri: string, durationMillis: number) => {
@@ -302,42 +504,58 @@ export function HomeScreen({
         const docContext = activeDocument
           ? { text: activeDocument.extractedText, name: activeDocument.fileName }
           : null;
-        const result = await uploadVoiceAudio(uri, serverUrl, languageCode, docContext);
+        const result = await uploadVoiceAudio(
+          uri,
+          serverUrl,
+          languageCode,
+          docContext,
+          lastContact,
+          chatHistory
+        );
 
         // Voice intent: call or send WhatsApp/SMS (with confirmation sheet before executing!)
         if ((result.action === 'call' || result.action === 'message') && result.contactQuery) {
-          const contactsGranted =
-            (await getContactsPermissionAsync()) || (await requestContactsPermissionAsync());
+          let best: { name: string; number: string } | null = null;
 
-          if (!contactsGranted) {
-            setActivityCard({
-              id: `contacts-perm-${Date.now()}`,
-              kind: 'notice',
-              title: 'Contacts permission needed',
-              message: `Please allow Contacts access so Saathi can find ${result.contactQuery}.`,
-            });
-            return;
+          if (result.contactNumber) {
+            // Directly resolved from recent call log / last discussed contact (even if unsaved)
+            best = { name: result.contactQuery, number: result.contactNumber };
+          } else {
+            const contactsGranted =
+              (await getContactsPermissionAsync()) || (await requestContactsPermissionAsync());
+
+            if (!contactsGranted) {
+              setActivityCard({
+                id: `contacts-perm-${Date.now()}`,
+                kind: 'notice',
+                title: 'Contacts permission needed',
+                message: `Please allow Contacts access so Saathi can find ${result.contactQuery}.`,
+              });
+              return;
+            }
+
+            const queries = Array.from(
+              new Set([
+                result.contactQuery,
+                ...(result.searchTerms ?? []),
+              ].filter(Boolean))
+            );
+            const matches = await searchContactsAsync(queries);
+
+            if (matches.length === 0) {
+              setActivityCard({
+                id: `no-contact-${Date.now()}`,
+                kind: 'notice',
+                title: 'Contact not found',
+                message: `I could not find "${result.contactQuery}" in your contacts.`,
+              });
+              return;
+            }
+
+            best = { name: matches[0].name, number: matches[0].number };
           }
 
-          const queries = Array.from(
-            new Set([
-              result.contactQuery,
-              ...(result.searchTerms ?? []),
-            ].filter(Boolean))
-          );
-          const matches = await searchContactsAsync(queries);
-
-          if (matches.length === 0) {
-            setActivityCard({
-              id: `no-contact-${Date.now()}`,
-              kind: 'notice',
-              title: 'Contact not found',
-              message: `I could not find "${result.contactQuery}" in your contacts.`,
-            });
-            return;
-          }
-
-          const best = matches[0];
+          setLastContact(best);
           const isCall = result.action === 'call';
           const channel = result.channel === 'whatsapp' ? 'whatsapp' : 'sms';
 
@@ -347,10 +565,10 @@ export function HomeScreen({
             contactName: best.name,
             phoneNumber: best.number,
             relation: isCall
-              ? 'Phone call'
+              ? strings.confirmSheet.relationCall
               : channel === 'sms'
-                ? 'SMS message'
-                : 'WhatsApp message',
+                ? strings.confirmSheet.relationSms
+                : strings.confirmSheet.relationWhatsapp,
             detail: best.number,
             confirmLabel: isCall ? strings.confirmSheet.yesCall : strings.confirmSheet.yesSend,
             cancelLabel: strings.confirmSheet.cancel,
@@ -401,7 +619,9 @@ export function HomeScreen({
               date: s.date,
             })),
             smsPermissionGranted: granted,
+            history: chatHistory,
           });
+          appendHistoryTurn(result.transcript, ctxResult.answer);
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setReplyAudioUrl(ctxResult.audioUrl);
           setActivityCard({
@@ -428,6 +648,7 @@ export function HomeScreen({
             serverUrl,
             transcript: result.transcript,
             languageCode: result.languageCode ?? languageCode,
+            callLogPermissionGranted: granted,
             callLogs: callLogs.map((c) => ({
               id: c.id,
               number: c.number,
@@ -436,7 +657,17 @@ export function HomeScreen({
               date: c.date,
               duration: c.duration,
             })),
+            history: chatHistory,
           });
+          appendHistoryTurn(result.transcript, ctxResult.answer);
+          if (ctxResult.mentionedContact?.name) {
+            setLastContact(ctxResult.mentionedContact);
+          } else if (callLogs[0]) {
+            setLastContact({
+              name: callLogs[0].name || callLogs[0].number,
+              number: callLogs[0].number,
+            });
+          }
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setReplyAudioUrl(ctxResult.audioUrl);
           setActivityCard({
@@ -455,15 +686,35 @@ export function HomeScreen({
         // Location intent
         if (result.action === 'location_share' && result.transcript) {
           const granted = (await getLocationPermissionAsync()) || (await requestLocationPermissionAsync());
-          const loc = granted ? await getLocationAsync() : null;
+          if (!granted) {
+            setActivityCard({
+              id: `loc-perm-${Date.now()}`,
+              kind: 'notice',
+              title: 'Location permission needed',
+              message: 'Please allow Location access so Saathi can tell you where you are.',
+            });
+            return;
+          }
+          const loc = await getLocationAsync();
+          if (!loc) {
+            setActivityCard({
+              id: `loc-empty-${Date.now()}`,
+              kind: 'notice',
+              title: 'Location unavailable',
+              message: 'Could not get your current location. Make sure GPS / Location is turned on.',
+            });
+            return;
+          }
           const ctxResult = await answerVoiceWithLocation({
             serverUrl,
             transcript: result.transcript,
             languageCode: result.languageCode ?? languageCode,
-            lat: loc?.lat ?? null,
-            lng: loc?.lng ?? null,
-            address: loc?.address ?? '',
+            lat: loc.lat,
+            lng: loc.lng,
+            address: loc.address ?? '',
+            history: chatHistory,
           });
+          appendHistoryTurn(result.transcript, ctxResult.answer);
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setReplyAudioUrl(ctxResult.audioUrl);
           setActivityCard({ id: `resp-${Date.now()}`, kind: 'response', transcript: result.transcript, answer: ctxResult.answer, audioUrl: ctxResult.audioUrl, durationMillis, uri });
@@ -480,7 +731,9 @@ export function HomeScreen({
             transcript: result.transcript,
             languageCode: result.languageCode ?? languageCode,
             events: events.map((e) => ({ title: e.title, startMs: e.startMs, endMs: e.endMs, allDay: e.allDay, location: e.location ?? '' })),
+            history: chatHistory,
           });
+          appendHistoryTurn(result.transcript, ctxResult.answer);
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setReplyAudioUrl(ctxResult.audioUrl);
           setActivityCard({ id: `resp-${Date.now()}`, kind: 'response', transcript: result.transcript, answer: ctxResult.answer, audioUrl: ctxResult.audioUrl, durationMillis, uri });
@@ -494,10 +747,10 @@ export function HomeScreen({
             id: `cal-add-${Date.now()}`,
             kind: 'calendar_add',
             contactName: result.calendarTitle,
-            relation: 'Calendar event',
-            detail: new Date(result.calendarStartMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
-            confirmLabel: 'Add Event',
-            cancelLabel: 'Cancel',
+            relation: strings.confirmSheet.relationCalendarEvent,
+            detail: formatIstNumeric(result.calendarStartMs),
+            confirmLabel: strings.confirmSheet.yesAddEvent,
+            cancelLabel: strings.confirmSheet.cancel,
             calendarTitle: result.calendarTitle,
             calendarStartMs: result.calendarStartMs,
             calendarDurationMinutes: result.calendarDurationMinutes,
@@ -515,11 +768,11 @@ export function HomeScreen({
           const pending: PendingAction = {
             id: `alarm-${Date.now()}`,
             kind: 'set_reminder',
-            contactName: result.reminderLabel ?? 'Reminder',
-            relation: 'Alarm',
+            contactName: result.reminderLabel ?? strings.confirmSheet.relationAlarm,
+            relation: strings.confirmSheet.relationAlarm,
             detail: `${String(result.reminderHour).padStart(2, '0')}:${String(result.reminderMinute).padStart(2, '0')}`,
-            confirmLabel: 'Set Alarm',
-            cancelLabel: 'Cancel',
+            confirmLabel: strings.confirmSheet.yesSetAlarm,
+            cancelLabel: strings.confirmSheet.cancel,
             reminderLabel: result.reminderLabel,
             reminderHour: result.reminderHour,
             reminderMinute: result.reminderMinute,
@@ -539,10 +792,10 @@ export function HomeScreen({
             kind: 'save_contact',
             contactName: result.saveContactName,
             phoneNumber: result.saveContactPhone,
-            relation: 'New contact',
+            relation: strings.confirmSheet.relationNewContact,
             detail: result.saveContactPhone,
-            confirmLabel: 'Save Contact',
-            cancelLabel: 'Cancel',
+            confirmLabel: strings.confirmSheet.yesSave,
+            cancelLabel: strings.confirmSheet.cancel,
             saveContactName: result.saveContactName,
             saveContactPhone: result.saveContactPhone,
           };
@@ -555,6 +808,7 @@ export function HomeScreen({
         }
 
         // Normal flow — no SMS needed
+        appendHistoryTurn(result.transcript, result.answer);
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setReplyAudioUrl(result.audioUrl);
         setActivityCard({
@@ -587,7 +841,7 @@ export function HomeScreen({
         setIsSending(false);
       }
     },
-    [activeDocument, languageCode, playReplyAudio, serverUrl, strings.permissions.smsDialog]
+    [activeDocument, appendHistoryTurn, chatHistory, languageCode, lastContact, playReplyAudio, serverUrl, strings.confirmSheet, strings.permissions.smsDialog]
   );
 
   const handleTestServer = useCallback(async () => {
@@ -972,7 +1226,7 @@ export function HomeScreen({
       setConfirmAction(null);
 
       // Preview buttons inside Settings stay mock-only
-      if (!action.phoneNumber) {
+      if (action.id === 'preview-call' || action.id === 'preview-whatsapp') {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setActivityCard({
           id: `confirm-${Date.now()}`,
@@ -982,6 +1236,126 @@ export function HomeScreen({
             action.kind === 'call'
               ? strings.home.notices.confirmCallDone
               : strings.home.notices.confirmWhatsappDone,
+        });
+        return;
+      }
+
+      // Save contact intent
+      if (action.kind === 'save_contact' && action.saveContactName && action.saveContactPhone) {
+        const hasWritePerm =
+          (await getWriteContactsPermissionAsync()) || (await requestWriteContactsPermissionAsync());
+        if (!hasWritePerm) {
+          setActivityCard({
+            id: `contact-perm-${Date.now()}`,
+            kind: 'notice',
+            title: strings.home.settings.saveContactsOffTitle,
+            message: strings.confirmSheet.contactPermNeededBody,
+          });
+          setFeaturePopup({
+            title: strings.home.settings.saveContactsOffTitle,
+            message: strings.confirmSheet.contactPermNeededBody,
+            tone: 'warning',
+          });
+          return;
+        }
+        const saved = await saveContactAsync(action.saveContactName, action.saveContactPhone);
+        if (saved) {
+          setLastContact({ name: action.saveContactName, number: action.saveContactPhone });
+        }
+        void Haptics.notificationAsync(
+          saved ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning
+        );
+        const title = saved
+          ? strings.confirmSheet.contactSavedTitle
+          : strings.confirmSheet.contactSaveFailedTitle;
+        const message = saved
+          ? `${action.saveContactName} · ${action.saveContactPhone}`
+          : strings.confirmSheet.contactSaveFailedBody(action.saveContactName);
+        setActivityCard({
+          id: `contact-saved-${Date.now()}`,
+          kind: 'notice',
+          title,
+          message,
+        });
+        setFeaturePopup({
+          title,
+          message,
+          tone: saved ? 'success' : 'warning',
+        });
+        return;
+      }
+
+      // Calendar add intent
+      if (action.kind === 'calendar_add' && action.calendarTitle && action.calendarStartMs) {
+        const readGranted =
+          (await getCalendarPermissionAsync()) || (await requestCalendarPermissionAsync());
+        const writeGranted =
+          readGranted &&
+          ((await getWriteCalendarPermissionAsync()) || (await requestWriteCalendarPermissionAsync()));
+        if (!writeGranted) {
+          setActivityCard({
+            id: `cal-perm-${Date.now()}`,
+            kind: 'notice',
+            title: 'Permission needed',
+            message: 'Please allow Calendar access to add this event.',
+          });
+          return;
+        }
+        const durationMinutes = action.calendarDurationMinutes ?? 60;
+        const added = await createCalendarEventAsync(
+          action.calendarTitle,
+          action.calendarStartMs,
+          durationMinutes
+        );
+        const startLabel = formatIstNumeric(action.calendarStartMs);
+        void Haptics.notificationAsync(
+          added ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning
+        );
+        setActivityCard({
+          id: `cal-added-${Date.now()}`,
+          kind: 'notice',
+          title: added ? 'Event added' : 'Could not add event',
+          message: added
+            ? `${action.calendarTitle} · ${startLabel}`
+            : `Failed to add “${action.calendarTitle}”.`,
+        });
+        return;
+      }
+
+      // Set reminder/alarm intent
+      if (
+        action.kind === 'set_reminder' &&
+        action.reminderHour !== undefined &&
+        action.reminderMinute !== undefined
+      ) {
+        const alarmOk = await setAlarmAsync(
+          action.reminderLabel ?? 'Reminder',
+          action.reminderHour,
+          action.reminderMinute
+        );
+        const formattedTime = `${String(action.reminderHour).padStart(2, '0')}:${String(
+          action.reminderMinute
+        ).padStart(2, '0')}`;
+        void Haptics.notificationAsync(
+          alarmOk ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning
+        );
+        setActivityCard({
+          id: `alarm-set-${Date.now()}`,
+          kind: 'notice',
+          title: alarmOk ? 'Alarm opened' : 'Could not set alarm',
+          message: alarmOk
+            ? `${action.reminderLabel ?? 'Reminder'} at ${formattedTime}`
+            : `Unable to open the Clock app to set ${formattedTime}.`,
+        });
+        return;
+      }
+
+      if (!action.phoneNumber) {
+        setActivityCard({
+          id: `act-err-${Date.now()}`,
+          kind: 'notice',
+          title: 'Action unavailable',
+          message: 'Missing phone number for this action.',
         });
         return;
       }
@@ -1034,55 +1408,6 @@ export function HomeScreen({
         return;
       }
 
-      // Save contact intent
-      if (action.kind === 'save_contact' && action.saveContactName && action.saveContactPhone) {
-        const hasWritePerm = (await getWriteContactsPermissionAsync()) || (await requestWriteContactsPermissionAsync());
-        if (!hasWritePerm) {
-          setActivityCard({ id: `contact-perm-${Date.now()}`, kind: 'notice', title: 'Permission needed', message: 'Please allow Contacts write permission to save this contact.' });
-          return;
-        }
-        const saved = await saveContactAsync(action.saveContactName, action.saveContactPhone);
-        setActivityCard({
-          id: `contact-saved-${Date.now()}`,
-          kind: 'notice',
-          title: saved ? 'Contact saved' : 'Could not save contact',
-          message: saved ? `${action.saveContactName} · ${action.saveContactPhone}` : `Failed to save ${action.saveContactName}.`,
-        });
-        return;
-      }
-
-      // Calendar add intent
-      if (action.kind === 'calendar_add' && action.calendarTitle && action.calendarStartMs) {
-        const readGranted = (await getCalendarPermissionAsync()) || (await requestCalendarPermissionAsync());
-        const writeGranted = readGranted && ((await getWriteCalendarPermissionAsync()) || (await requestWriteCalendarPermissionAsync()));
-        if (!writeGranted) {
-          setActivityCard({ id: `cal-perm-${Date.now()}`, kind: 'notice', title: 'Permission needed', message: 'Please allow Calendar access to add this event.' });
-          return;
-        }
-        const durationMinutes = action.calendarDurationMinutes ?? 60;
-        const added = await createCalendarEventAsync(action.calendarTitle, action.calendarStartMs, durationMinutes);
-        const startLabel = new Date(action.calendarStartMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-        setActivityCard({
-          id: `cal-added-${Date.now()}`,
-          kind: 'notice',
-          title: added ? 'Event added' : 'Could not add event',
-          message: added ? `${action.calendarTitle} · ${startLabel}` : `Failed to add “${action.calendarTitle}”.`,
-        });
-        return;
-      }
-
-      // Set reminder/alarm intent
-      if (action.kind === 'set_reminder' && action.reminderHour !== undefined && action.reminderMinute !== undefined) {
-        await setAlarmAsync(action.reminderLabel ?? 'Reminder', action.reminderHour, action.reminderMinute);
-        setActivityCard({
-          id: `alarm-set-${Date.now()}`,
-          kind: 'notice',
-          title: 'Alarm set',
-          message: `${action.reminderLabel ?? 'Reminder'} at ${String(action.reminderHour).padStart(2,'0')}:${String(action.reminderMinute).padStart(2,'0')}`,
-        });
-        return;
-      }
-
       // Direct SMS send (with safe composer fallback if SEND_SMS is denied)
       const hasSendPerm =
         (await getSendSmsPermissionAsync()) || (await requestSendSmsPermissionAsync());
@@ -1104,7 +1429,7 @@ export function HomeScreen({
             : `Unable to send SMS to ${action.contactName}.`,
       });
     },
-    [strings.home.notices]
+    [strings.confirmSheet, strings.home.notices, strings.home.settings.saveContactsOffTitle]
   );
 
   const handleCancelAction = useCallback(() => {
@@ -1440,120 +1765,241 @@ export function HomeScreen({
             <Text style={styles.settingsTitle}>{strings.home.settings.title}</Text>
             <Text style={styles.settingsNote}>{strings.home.settings.subtitle}</Text>
 
-            <View style={styles.serverBox}>
-              <View style={styles.serverHeaderRow}>
-                <Text style={styles.serverLabel}>Server URL</Text>
-                {serverStatus === 'online' ? (
-                  <Text style={styles.serverOnline}>Connected</Text>
-                ) : serverStatus === 'offline' ? (
-                  <Text style={styles.serverOffline}>Unreachable</Text>
-                ) : serverStatus === 'checking' ? (
-                  <Text style={styles.serverChecking}>Checking...</Text>
-                ) : null}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.settingsScrollContent}
+              style={styles.settingsScroll}
+            >
+              <View style={styles.serverBox}>
+                <View style={styles.serverHeaderRow}>
+                  <Text style={styles.serverLabel}>
+                    {strings.home.settings.serverUrlLabel}
+                  </Text>
+                  {serverStatus === 'online' ? (
+                    <Text style={styles.serverOnline}>
+                      {strings.home.settings.serverConnected}
+                    </Text>
+                  ) : serverStatus === 'offline' ? (
+                    <Text style={styles.serverOffline}>
+                      {strings.home.settings.serverUnreachable}
+                    </Text>
+                  ) : serverStatus === 'checking' ? (
+                    <Text style={styles.serverChecking}>
+                      {strings.home.settings.serverChecking}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={styles.serverInputRow}>
+                  <TextInput
+                    value={serverUrlDraft}
+                    onChangeText={(text) => {
+                      setServerUrlDraft(text);
+                      setServerStatus('idle');
+                    }}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    placeholder={DEFAULT_SERVER_URL}
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.serverInput}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void handleTestServer();
+                    }}
+                    style={styles.testBtn}
+                  >
+                    <Text style={styles.testBtnText}>
+                      {strings.home.settings.testButton}
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
-              <View style={styles.serverInputRow}>
-                <TextInput
-                  value={serverUrlDraft}
-                  onChangeText={(text) => {
-                    setServerUrlDraft(text);
-                    setServerStatus('idle');
-                  }}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  placeholder={DEFAULT_SERVER_URL}
-                  placeholderTextColor={colors.textMuted}
-                  style={styles.serverInput}
-                />
+
+              <Text style={styles.sectionHeading}>
+                {strings.home.settings.smartFeaturesHeading}
+              </Text>
+              <View style={styles.settingsGroup}>
+                <View style={styles.settingsRow}>
+                  <Feather name="shield" size={21} color={colors.accent} />
+                  <View style={styles.featureRowText}>
+                    <Text style={styles.settingsRowTitle}>
+                      {strings.home.settings.otpTitle}
+                    </Text>
+                    <Text style={styles.settingsRowSub}>
+                      {strings.home.settings.otpSub}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={otpReaderEnabled}
+                    onValueChange={(val) => {
+                      void handleToggleOtpReader(val);
+                    }}
+                    trackColor={{ false: colors.borderStrong, true: colors.accent }}
+                    thumbColor={colors.white}
+                    accessibilityLabel={strings.home.settings.otpTitle}
+                  />
+                </View>
+
+                <View style={styles.rowDivider} />
+
+                {(
+                  [
+                    {
+                      key: 'callLog',
+                      icon: 'phone-incoming',
+                      title: strings.home.settings.callLogTitle,
+                      sub: strings.home.settings.callLogSub,
+                      granted: featurePerms.callLog,
+                    },
+                    {
+                      key: 'location',
+                      icon: 'map-pin',
+                      title: strings.home.settings.locationTitle,
+                      sub: strings.home.settings.locationSub,
+                      granted: featurePerms.location,
+                    },
+                    {
+                      key: 'calendar',
+                      icon: 'calendar',
+                      title: strings.home.settings.calendarTitle,
+                      sub: strings.home.settings.calendarSub,
+                      granted: featurePerms.calendar,
+                    },
+                    {
+                      key: 'writeContacts',
+                      icon: 'user-plus',
+                      title: strings.home.settings.saveContactsTitle,
+                      sub: strings.home.settings.saveContactsSub,
+                      granted: featurePerms.writeContacts,
+                    },
+                  ] as const
+                ).map((item, idx, arr) => (
+                  <View key={item.key}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        void handleToggleFeaturePermission(item.key);
+                      }}
+                      style={({ pressed }) => [
+                        styles.settingsRow,
+                        pressed && styles.settingsRowPressed,
+                      ]}
+                    >
+                      <Feather
+                        name={item.icon}
+                        size={21}
+                        color={item.granted ? colors.success : colors.accent}
+                      />
+                      <View style={styles.featureRowText}>
+                        <Text style={styles.settingsRowTitle}>{item.title}</Text>
+                        <Text style={styles.settingsRowSub}>{item.sub}</Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.featureChip,
+                          item.granted ? styles.featureChipOn : styles.featureChipOff,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.featureChipText,
+                            item.granted ? styles.featureChipTextOn : styles.featureChipTextOff,
+                          ]}
+                        >
+                          {item.granted
+                            ? strings.home.settings.readyChip
+                            : strings.home.settings.enableChip}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    {idx < arr.length - 1 ? <View style={styles.rowDivider} /> : null}
+                  </View>
+                ))}
+              </View>
+
+              <Text style={styles.sectionHeading}>
+                {strings.home.settings.generalHeading}
+              </Text>
+              <View style={styles.settingsGroup}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => openActionPreview(PREVIEW_CALL_ACTION)}
+                  style={({ pressed }) => [
+                    styles.settingsRow,
+                    pressed && styles.settingsRowPressed,
+                  ]}
+                >
+                  <Feather name="phone-call" size={21} color={colors.accent} />
+                  <Text style={styles.settingsRowText}>
+                    {strings.home.settings.previewCall}
+                  </Text>
+                  <Feather name="chevron-right" size={20} color={colors.textMuted} />
+                </Pressable>
+
+                <View style={styles.rowDivider} />
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => openActionPreview(PREVIEW_WHATSAPP_ACTION)}
+                  style={({ pressed }) => [
+                    styles.settingsRow,
+                    pressed && styles.settingsRowPressed,
+                  ]}
+                >
+                  <Feather name="message-circle" size={21} color={colors.accent} />
+                  <Text style={styles.settingsRowText}>
+                    {strings.home.settings.previewWhatsapp}
+                  </Text>
+                  <Feather name="chevron-right" size={20} color={colors.textMuted} />
+                </Pressable>
+
+                <View style={styles.rowDivider} />
+
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
-                    void handleTestServer();
+                    setSettingsOpen(false);
+                    onOpenPermissions();
                   }}
-                  style={styles.testBtn}
+                  style={({ pressed }) => [
+                    styles.settingsRow,
+                    pressed && styles.settingsRowPressed,
+                  ]}
                 >
-                  <Text style={styles.testBtnText}>Test</Text>
+                  <Feather name="lock" size={21} color={colors.textSecondary} />
+                  <Text style={styles.settingsRowText}>
+                    {strings.home.settings.reviewPermissions}
+                  </Text>
+                  <Feather name="chevron-right" size={20} color={colors.textMuted} />
+                </Pressable>
+
+                <View style={styles.rowDivider} />
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSettingsOpen(false);
+                    if (isPlayingBack) {
+                      player.pause();
+                    }
+                    setActivityCard(null);
+                    onRestartOnboarding();
+                  }}
+                  style={({ pressed }) => [
+                    styles.settingsRow,
+                    pressed && styles.settingsRowPressed,
+                  ]}
+                >
+                  <Feather name="rotate-ccw" size={21} color={colors.textSecondary} />
+                  <Text style={styles.settingsRowText}>
+                    {strings.home.settings.backToWelcome}
+                  </Text>
+                  <Feather name="chevron-right" size={20} color={colors.textMuted} />
                 </Pressable>
               </View>
-            </View>
-
-            <View style={styles.settingsGroup}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => openActionPreview(PREVIEW_CALL_ACTION)}
-                style={({ pressed }) => [
-                  styles.settingsRow,
-                  pressed && styles.settingsRowPressed,
-                ]}
-              >
-                <Feather name="phone-call" size={21} color={colors.accent} />
-                <Text style={styles.settingsRowText}>
-                  {strings.home.settings.previewCall}
-                </Text>
-                <Feather name="chevron-right" size={20} color={colors.textMuted} />
-              </Pressable>
-
-              <View style={styles.rowDivider} />
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => openActionPreview(PREVIEW_WHATSAPP_ACTION)}
-                style={({ pressed }) => [
-                  styles.settingsRow,
-                  pressed && styles.settingsRowPressed,
-                ]}
-              >
-                <Feather name="message-circle" size={21} color={colors.accent} />
-                <Text style={styles.settingsRowText}>
-                  {strings.home.settings.previewWhatsapp}
-                </Text>
-                <Feather name="chevron-right" size={20} color={colors.textMuted} />
-              </Pressable>
-
-              <View style={styles.rowDivider} />
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setSettingsOpen(false);
-                  onOpenPermissions();
-                }}
-                style={({ pressed }) => [
-                  styles.settingsRow,
-                  pressed && styles.settingsRowPressed,
-                ]}
-              >
-                <Feather name="shield" size={21} color={colors.textSecondary} />
-                <Text style={styles.settingsRowText}>
-                  {strings.home.settings.reviewPermissions}
-                </Text>
-                <Feather name="chevron-right" size={20} color={colors.textMuted} />
-              </Pressable>
-
-              <View style={styles.rowDivider} />
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setSettingsOpen(false);
-                  if (isPlayingBack) {
-                    player.pause();
-                  }
-                  setActivityCard(null);
-                  onRestartOnboarding();
-                }}
-                style={({ pressed }) => [
-                  styles.settingsRow,
-                  pressed && styles.settingsRowPressed,
-                ]}
-              >
-                <Feather name="rotate-ccw" size={21} color={colors.textSecondary} />
-                <Text style={styles.settingsRowText}>
-                  {strings.home.settings.backToWelcome}
-                </Text>
-                <Feather name="chevron-right" size={20} color={colors.textMuted} />
-              </Pressable>
-            </View>
+            </ScrollView>
 
             <PillButton
               label={strings.home.settings.done}
@@ -1563,6 +2009,73 @@ export function HomeScreen({
             />
           </Animated.View>
         </View>
+      </Modal>
+
+      {/* Feature toggle / permission feedback popup */}
+      <Modal
+        visible={featurePopup !== null}
+        transparent
+        animationType="none"
+        statusBarTranslucent
+        onRequestClose={() => setFeaturePopup(null)}
+      >
+        {featurePopup ? (
+          <View style={styles.popupOverlay}>
+            <Animated.View
+              entering={FadeIn.duration(180)}
+              exiting={FadeOut.duration(140)}
+              style={styles.backdrop}
+            >
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setFeaturePopup(null)}
+              />
+            </Animated.View>
+            <Animated.View
+              entering={FadeInDown.springify().damping(18).stiffness(260)}
+              style={styles.popupCard}
+            >
+              <View
+                style={[
+                  styles.popupIconWrap,
+                  featurePopup.tone === 'success'
+                    ? styles.popupIconSuccess
+                    : featurePopup.tone === 'warning'
+                      ? styles.popupIconWarning
+                      : styles.popupIconInfo,
+                ]}
+              >
+                <Feather
+                  name={
+                    featurePopup.tone === 'success'
+                      ? 'check-circle'
+                      : featurePopup.tone === 'warning'
+                        ? 'alert-circle'
+                        : 'info'
+                  }
+                  size={28}
+                  color={
+                    featurePopup.tone === 'success'
+                      ? colors.success
+                      : featurePopup.tone === 'warning'
+                        ? colors.accent
+                        : colors.textPrimary
+                  }
+                />
+              </View>
+              <Text style={styles.popupTitle}>{featurePopup.title}</Text>
+              <Text style={styles.popupMessage}>{featurePopup.message}</Text>
+              <PillButton
+                label={strings.home.settings.okButton}
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setFeaturePopup(null);
+                }}
+                style={styles.popupBtn}
+              />
+            </Animated.View>
+          </View>
+        ) : null}
       </Modal>
     </View>
   );
@@ -1847,15 +2360,20 @@ const styles = StyleSheet.create({
   settingsTitle: {
     ...typography.title,
     fontSize: 28,
-    lineHeight: 34,
+    lineHeight: 44,
     color: colors.textPrimary,
+    paddingTop: 6,
+    includeFontPadding: true,
   },
   settingsNote: {
     ...typography.body,
     fontSize: 17,
+    lineHeight: 28,
     color: colors.textMuted,
     marginTop: spacing.xs,
     marginBottom: spacing.lg,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   serverBox: {
     backgroundColor: colors.background,
@@ -1870,28 +2388,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   serverLabel: {
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 24,
     fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
+    letterSpacing: 0.4,
     color: colors.textMuted,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   serverOnline: {
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 24,
     fontWeight: '700',
     color: colors.success,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   serverOffline: {
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 24,
     fontWeight: '700',
     color: colors.danger,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   serverChecking: {
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 24,
     fontWeight: '600',
     color: colors.textSecondary,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   serverInputRow: {
     flexDirection: 'row',
@@ -1910,7 +2440,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   testBtn: {
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: spacing.lg,
     borderRadius: radii.sm,
     backgroundColor: colors.accent,
@@ -1918,9 +2448,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   testBtnText: {
-    fontSize: 15,
+    fontSize: 16,
+    lineHeight: 26,
     fontWeight: '700',
     color: colors.white,
+    paddingTop: 2,
+    paddingBottom: 2,
+    includeFontPadding: true,
   },
   settingsGroup: {
     backgroundColor: colors.background,
@@ -1930,8 +2464,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   settingsRow: {
-    minHeight: 64,
+    minHeight: 70,
     paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
@@ -1943,6 +2478,8 @@ const styles = StyleSheet.create({
     ...typography.bodyMedium,
     flex: 1,
     color: colors.textPrimary,
+    paddingTop: 2,
+    includeFontPadding: true,
   },
   rowDivider: {
     height: 1,
@@ -1950,7 +2487,123 @@ const styles = StyleSheet.create({
     marginLeft: 54,
   },
   settingsDone: {
-    marginTop: spacing.xl,
+    marginTop: spacing.lg,
     width: '100%',
+  },
+  settingsScroll: {
+    maxHeight: 440,
+  },
+  settingsScrollContent: {
+    paddingBottom: spacing.sm,
+  },
+  sectionHeading: {
+    fontSize: 14,
+    lineHeight: 24,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    color: colors.textMuted,
+    marginTop: spacing.lg,
+    marginBottom: spacing.xs,
+    marginLeft: spacing.xs,
+    paddingTop: 2,
+    includeFontPadding: true,
+  },
+  featureRowText: {
+    flex: 1,
+  },
+  settingsRowTitle: {
+    ...typography.bodyMedium,
+    lineHeight: 30,
+    color: colors.textPrimary,
+    paddingTop: 2,
+    includeFontPadding: true,
+  },
+  settingsRowSub: {
+    fontSize: 14,
+    lineHeight: 23,
+    color: colors.textMuted,
+    marginTop: 1,
+    paddingTop: 1,
+    includeFontPadding: true,
+  },
+  featureChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: radii.pill,
+  },
+  featureChipOn: {
+    backgroundColor: colors.successSoft,
+  },
+  featureChipOff: {
+    backgroundColor: colors.accentSoft,
+  },
+  featureChipText: {
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: '700',
+    paddingTop: 1,
+    includeFontPadding: true,
+  },
+  featureChipTextOn: {
+    color: colors.success,
+  },
+  featureChipTextOff: {
+    color: colors.accentDeep,
+  },
+  popupOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: spacing.xl,
+  },
+  popupCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: colors.surface,
+    borderRadius: radii.xl,
+    padding: spacing.xxl,
+    alignItems: 'center',
+    ...shadows.sheet,
+  },
+  popupIconWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.md,
+  },
+  popupIconSuccess: {
+    backgroundColor: colors.successSoft,
+  },
+  popupIconWarning: {
+    backgroundColor: colors.accentSoft,
+  },
+  popupIconInfo: {
+    backgroundColor: colors.surfaceSubtle,
+  },
+  popupTitle: {
+    ...typography.cardTitle,
+    fontSize: 23,
+    lineHeight: 36,
+    color: colors.textPrimary,
+    textAlign: 'center',
+    paddingTop: 4,
+    includeFontPadding: true,
+  },
+  popupMessage: {
+    ...typography.body,
+    fontSize: 17,
+    lineHeight: 29,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: spacing.xs,
+    paddingTop: 2,
+    includeFontPadding: true,
+  },
+  popupBtn: {
+    width: '100%',
+    minHeight: touchTarget.minSize + 6,
+    marginTop: spacing.xl,
   },
 });
