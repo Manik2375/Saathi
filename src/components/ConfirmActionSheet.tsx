@@ -41,6 +41,9 @@ export function ConfirmActionSheet({
 
   const isCall = action.kind === 'call';
   const isSms = action.kind === 'sms';
+  const isSaveContact = action.kind === 'save_contact';
+  const isCalendarAdd = action.kind === 'calendar_add';
+  const isSetReminder = action.kind === 'set_reminder';
   const contactName =
     action.id === 'preview-call' || action.id === 'preview-whatsapp'
       ? strings.familyContact
@@ -49,7 +52,13 @@ export function ConfirmActionSheet({
     ? strings.callTitle(contactName)
     : isSms
       ? `SMS ${contactName}?`
-      : strings.whatsappTitle(contactName);
+      : isSaveContact
+        ? `Save ${contactName}?`
+        : isCalendarAdd
+          ? `Add to Calendar?`
+          : isSetReminder
+            ? `Set Alarm?`
+            : strings.whatsappTitle(contactName);
   const relation =
     action.id === 'preview-call' || action.id === 'preview-whatsapp'
       ? strings.previewRelation
@@ -64,8 +73,20 @@ export function ConfirmActionSheet({
     action.id === 'preview-whatsapp'
       ? strings.sampleMessage
       : action.messagePreview;
-  const confirmLabel = isCall ? strings.yesCall : strings.yesSend;
+  const confirmLabel = isCall ? strings.yesCall : action.confirmLabel ?? strings.yesSend;
   const cancelLabel = strings.cancel;
+
+  const iconName: React.ComponentProps<typeof Feather>['name'] = isCall
+    ? 'phone-call'
+    : isSms
+      ? 'message-square'
+      : isSaveContact
+        ? 'user-plus'
+        : isCalendarAdd
+          ? 'calendar'
+          : isSetReminder
+            ? 'clock'
+            : 'message-circle';
 
   return (
     <Modal
@@ -101,7 +122,7 @@ export function ConfirmActionSheet({
 
           <View style={styles.iconCircle}>
             <Feather
-              name={isCall ? 'phone-call' : isSms ? 'message-square' : 'message-circle'}
+              name={iconName}
               size={30}
               color={colors.accent}
             />
@@ -132,7 +153,7 @@ export function ConfirmActionSheet({
               style={styles.hugeButton}
               leftIcon={
                 <Feather
-                  name={isCall ? 'phone' : 'send'}
+                  name={isCall ? 'phone' : isSaveContact ? 'user-plus' : isCalendarAdd ? 'calendar' : isSetReminder ? 'clock' : 'send'}
                   size={20}
                   color={colors.white}
                 />

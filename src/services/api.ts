@@ -16,7 +16,7 @@ export interface VoiceApiResponse {
   answer: string;
   audioUrl: string | null;
   languageCode: string | null;
-  action?: 'readSms' | 'call' | 'message' | 'call_log' | null;
+  action?: 'readSms' | 'call' | 'message' | 'call_log' | 'location_share' | 'calendar_read' | 'calendar_add' | 'set_reminder' | 'save_contact' | null;
   contactQuery?: string;
   channel?: 'whatsapp' | 'sms';
   messageText?: string;
@@ -25,6 +25,17 @@ export interface VoiceApiResponse {
   usedSms?: boolean;
   usedDocument?: boolean;
   matchedSmsCount?: number;
+  // set_reminder fields
+  reminderLabel?: string;
+  reminderHour?: number;
+  reminderMinute?: number;
+  // calendar_add fields
+  calendarTitle?: string;
+  calendarStartMs?: number;
+  calendarDurationMinutes?: number;
+  // save_contact fields
+  saveContactName?: string;
+  saveContactPhone?: string;
 }
 
 export function normalizeServerUrl(url: string): string {
@@ -112,15 +123,21 @@ export function uploadVoiceAudio(
           : null;
 
         const rawAction = (payload as { action?: string })?.action;
+        const VALID_ACTIONS = new Set(['readSms','call','message','call_log','location_share','calendar_read','calendar_add','set_reminder','save_contact']);
         resolve({
           transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
           answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
           audioUrl: resolvedAudioUrl,
           languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
-          action:
-            rawAction === 'readSms' || rawAction === 'call' || rawAction === 'message' || rawAction === 'call_log'
-              ? rawAction
-              : null,
+          action: VALID_ACTIONS.has(rawAction ?? '') ? (rawAction as VoiceApiResponse['action']) : null,
+          reminderLabel: typeof (payload as { reminderLabel?: unknown })?.reminderLabel === 'string' ? (payload as { reminderLabel: string }).reminderLabel : undefined,
+          reminderHour: typeof (payload as { reminderHour?: unknown })?.reminderHour === 'number' ? (payload as { reminderHour: number }).reminderHour : undefined,
+          reminderMinute: typeof (payload as { reminderMinute?: unknown })?.reminderMinute === 'number' ? (payload as { reminderMinute: number }).reminderMinute : undefined,
+          calendarTitle: typeof (payload as { calendarTitle?: unknown })?.calendarTitle === 'string' ? (payload as { calendarTitle: string }).calendarTitle : undefined,
+          calendarStartMs: typeof (payload as { calendarStartMs?: unknown })?.calendarStartMs === 'number' ? (payload as { calendarStartMs: number }).calendarStartMs : undefined,
+          calendarDurationMinutes: typeof (payload as { calendarDurationMinutes?: unknown })?.calendarDurationMinutes === 'number' ? (payload as { calendarDurationMinutes: number }).calendarDurationMinutes : undefined,
+          saveContactName: typeof (payload as { saveContactName?: unknown })?.saveContactName === 'string' ? (payload as { saveContactName: string }).saveContactName : undefined,
+          saveContactPhone: typeof (payload as { saveContactPhone?: unknown })?.saveContactPhone === 'string' ? (payload as { saveContactPhone: string }).saveContactPhone : undefined,
           contactQuery:
             typeof (payload as { contactQuery?: unknown })?.contactQuery === 'string'
               ? (payload as { contactQuery: string }).contactQuery
@@ -442,6 +459,141 @@ export async function answerVoiceWithCallLog(params: {
       throw new Error('Request timed out while reading call log.');
     }
     throw err instanceof Error ? err : new Error('Failed to read call log.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function answerVoiceWithLocation(params: {
+  serverUrl: string;
+  transcript: string;
+  languageCode?: string | null;
+  lat: number | null;
+  lng: number | null;
+  address?: string;
+}): Promise<VoiceApiResponse> {
+  const baseUrl = normalizeServerUrl(params.serverUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/voice/answer-with-location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        transcript: params.transcript,
+        languageCode: params.languageCode,
+        lat: params.lat,
+        lng: params.lng,
+        address: params.address ?? '',
+      }),
+      signal: controller.signal,
+    });
+
+    const payload = (await res.json().catch(() => null)) as {
+      transcript?: string; answer?: string; audioUrl?: string | null; languageCode?: string | null; error?: string; details?: unknown;
+    } | null;
+
+    if (!res.ok) {
+      throw new Error(typeof payload?.details === 'string' ? payload.details : payload?.error ?? `HTTP ${res.status}`);
+    }
+
+    const rawUrl = typeof payload?.audioUrl === 'string' ? payload.audioUrl : null;
+    const audioUrl = rawUrl ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : `${baseUrl}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`) : null;
+
+    return {
+      transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
+      answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
+      audioUrl,
+      languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
+    };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') throw new Error('Location request timed out.');
+    throw err instanceof Error ? err : new Error('Failed to get location answer.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export interface CalendarEventPayload {
+  title: string;
+  startMs: number;
+  endMs: number;
+  allDay: boolean;
+  location: string;
+}
+
+export async function answerVoiceWithCalendar(params: {
+  serverUrl: string;
+  transcript: string;
+  languageCode?: string | null;
+  events: CalendarEventPayload[];
+}): Promise<VoiceApiResponse> {
+  const baseUrl = normalizeServerUrl(params.serverUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/voice/answer-with-calendar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        transcript: params.transcript,
+        languageCode: params.languageCode,
+        events: params.events,
+      }),
+      signal: controller.signal,
+    });
+
+    const payload = (await res.json().catch(() => null)) as {
+      transcript?: string; answer?: string; audioUrl?: string | null; languageCode?: string | null; error?: string; details?: unknown;
+    } | null;
+
+    if (!res.ok) {
+      throw new Error(typeof payload?.details === 'string' ? payload.details : payload?.error ?? `HTTP ${res.status}`);
+    }
+
+    const rawUrl = typeof payload?.audioUrl === 'string' ? payload.audioUrl : null;
+    const audioUrl = rawUrl ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : `${baseUrl}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`) : null;
+
+    return {
+      transcript: typeof payload?.transcript === 'string' ? payload.transcript.trim() : '',
+      answer: typeof payload?.answer === 'string' ? payload.answer.trim() : '',
+      audioUrl,
+      languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null,
+    };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') throw new Error('Calendar request timed out.');
+    throw err instanceof Error ? err : new Error('Failed to get calendar answer.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function getTtsAudio(params: {
+  serverUrl: string;
+  text: string;
+  languageCode?: string | null;
+}): Promise<{ audioUrl: string | null; languageCode: string | null }> {
+  const baseUrl = normalizeServerUrl(params.serverUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: params.text, languageCode: params.languageCode }),
+      signal: controller.signal,
+    });
+
+    const payload = (await res.json().catch(() => null)) as { audioUrl?: string | null; languageCode?: string | null } | null;
+    const rawUrl = typeof payload?.audioUrl === 'string' ? payload.audioUrl : null;
+    const audioUrl = rawUrl ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : `${baseUrl}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`) : null;
+
+    return { audioUrl, languageCode: typeof payload?.languageCode === 'string' ? payload.languageCode : null };
+  } catch {
+    return { audioUrl: null, languageCode: null };
   } finally {
     clearTimeout(timeout);
   }

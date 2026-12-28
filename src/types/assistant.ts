@@ -42,7 +42,7 @@ export type AssistantState = 'idle' | 'listening' | 'thinking' | 'speaking';
 
 export interface PendingAction {
   id: string;
-  kind: 'call' | 'whatsapp' | 'sms';
+  kind: 'call' | 'whatsapp' | 'sms' | 'save_contact' | 'location_share' | 'calendar_add' | 'set_reminder';
   contactName: string;
   phoneNumber?: string;
   relation: string;
@@ -50,6 +50,17 @@ export interface PendingAction {
   confirmLabel: string;
   cancelLabel: string;
   messagePreview?: string;
+  // save_contact
+  saveContactName?: string;
+  saveContactPhone?: string;
+  // calendar_add
+  calendarTitle?: string;
+  calendarStartMs?: number;
+  calendarDurationMinutes?: number;
+  // set_reminder
+  reminderLabel?: string;
+  reminderHour?: number;
+  reminderMinute?: number;
 }
 
 export interface ActiveDocument {

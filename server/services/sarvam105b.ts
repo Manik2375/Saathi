@@ -16,7 +16,17 @@ export interface SmsIntentResult {
   searchTerms: string[];
 }
 
-export type AssistantIntentKind = "chat" | "sms_lookup" | "call" | "message" | "call_log";
+export type AssistantIntentKind =
+  | "chat"
+  | "sms_lookup"
+  | "call"
+  | "message"
+  | "call_log"
+  | "location_share"
+  | "calendar_read"
+  | "calendar_add"
+  | "set_reminder"
+  | "save_contact";
 
 export interface AssistantIntentResult {
   intent: AssistantIntentKind;
@@ -24,6 +34,16 @@ export interface AssistantIntentResult {
   contactQuery?: string;
   channel?: "whatsapp" | "sms";
   messageDraft?: string;
+  reminderLabel?: string;
+  reminderHour?: number;
+  reminderMinute?: number;
+  calendarTitle?: string;
+  calendarDaysFromNow?: number;
+  calendarHour?: number;
+  calendarMinute?: number;
+  calendarDurationMinutes?: number;
+  saveContactName?: string;
+  saveContactPhone?: string;
 }
 
 async function extractSmsSearchTerms(userMessage: string): Promise<string[]> {
@@ -119,6 +139,86 @@ User said: "${userMessage}"`;
   }
 }
 
+export async function extractReminderDetails(
+  text: string
+): Promise<{ label: string; hour: number; minute: number }> {
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true });
+  const prompt = `Current IST time: ${timeStr}. Extract alarm/reminder details from this voice request.
+Defaults: "morning"=8:00, "evening"=18:00, "night"=21:00, "afternoon"=14:00, "subah"=8:00, "shaam"=18:00, "raat"=21:00.
+Return ONLY valid JSON: {"label":"<reminder purpose in English>","hour":<0-23>,"minute":<0-59>}
+User said: "${text}"`;
+  try {
+    const raw = await callChat([
+      { role: "system", content: "You extract alarm details as strict JSON only." },
+      { role: "user", content: prompt },
+    ], 60, 0);
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (!m) return { label: "Reminder", hour: 8, minute: 0 };
+    const p = JSON.parse(m[0]) as { label?: unknown; hour?: unknown; minute?: unknown };
+    return {
+      label: typeof p.label === "string" && p.label.trim() ? p.label.trim() : "Reminder",
+      hour: typeof p.hour === "number" ? Math.max(0, Math.min(23, p.hour)) : 8,
+      minute: typeof p.minute === "number" ? Math.max(0, Math.min(59, p.minute)) : 0,
+    };
+  } catch {
+    return { label: "Reminder", hour: 8, minute: 0 };
+  }
+}
+
+export async function extractCalendarEventDetails(
+  text: string
+): Promise<{ title: string; daysFromNow: number; hour: number; minute: number; durationMinutes: number }> {
+  const today = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const prompt = `Today is ${today} (IST). Extract calendar event details from this voice request.
+"kal"/"tomorrow"=1, "parso"/"day after"=2. Named weekdays: nearest future occurrence.
+Return ONLY valid JSON: {"title":"<event title>","daysFromNow":<0=today,1=tomorrow,...>,"hour":<0-23>,"minute":<0-59>,"durationMinutes":<default 60>}
+User said: "${text}"`;
+  try {
+    const raw = await callChat([
+      { role: "system", content: "You extract calendar event details as strict JSON only." },
+      { role: "user", content: prompt },
+    ], 80, 0);
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (!m) return { title: text.slice(0, 50), daysFromNow: 0, hour: 10, minute: 0, durationMinutes: 60 };
+    const p = JSON.parse(m[0]) as { title?: unknown; daysFromNow?: unknown; hour?: unknown; minute?: unknown; durationMinutes?: unknown };
+    return {
+      title: typeof p.title === "string" && p.title.trim() ? p.title.trim() : text.slice(0, 50),
+      daysFromNow: typeof p.daysFromNow === "number" ? Math.max(0, p.daysFromNow) : 0,
+      hour: typeof p.hour === "number" ? Math.max(0, Math.min(23, p.hour)) : 10,
+      minute: typeof p.minute === "number" ? Math.max(0, Math.min(59, p.minute)) : 0,
+      durationMinutes: typeof p.durationMinutes === "number" ? Math.max(15, p.durationMinutes) : 60,
+    };
+  } catch {
+    return { title: text.slice(0, 50), daysFromNow: 0, hour: 10, minute: 0, durationMinutes: 60 };
+  }
+}
+
+export async function extractSaveContactDetails(
+  text: string
+): Promise<{ name: string; phone: string }> {
+  const prompt = `Extract the person's name and phone number from this voice request. Phone number may be spoken digit by digit.
+Return ONLY valid JSON: {"name":"<full name>","phone":"<digits only, 10+ chars>"}
+If you cannot find a clear name or phone number, return {"name":"","phone":""}
+User said: "${text}"`;
+  try {
+    const raw = await callChat([
+      { role: "system", content: "You extract contact name and phone number as strict JSON only." },
+      { role: "user", content: prompt },
+    ], 60, 0);
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (!m) return { name: "", phone: "" };
+    const p = JSON.parse(m[0]) as { name?: unknown; phone?: unknown };
+    const phone = typeof p.phone === "string" ? p.phone.replace(/\D/g, "") : "";
+    return {
+      name: typeof p.name === "string" ? p.name.trim() : "",
+      phone,
+    };
+  } catch {
+    return { name: "", phone: "" };
+  }
+}
+
 export async function detectAssistantIntent(
   userMessage: string,
   hasActiveDocument: boolean
@@ -147,7 +247,30 @@ export async function detectAssistantIntent(
       return { intent: "call_log", searchTerms: [] };
     }
 
-    const details = await extractActionDetails(text, prism.intent);
+    if (
+      prism.intent === "location_share" ||
+      prism.intent === "calendar_read"
+    ) {
+      return { intent: prism.intent, searchTerms: [] };
+    }
+
+    if (prism.intent === "calendar_add") {
+      const cal = await extractCalendarEventDetails(text);
+      return { intent: "calendar_add", searchTerms: [], calendarTitle: cal.title, calendarDaysFromNow: cal.daysFromNow, calendarHour: cal.hour, calendarMinute: cal.minute, calendarDurationMinutes: cal.durationMinutes };
+    }
+
+    if (prism.intent === "set_reminder") {
+      const rem = await extractReminderDetails(text);
+      return { intent: "set_reminder", searchTerms: [], reminderLabel: rem.label, reminderHour: rem.hour, reminderMinute: rem.minute };
+    }
+
+    if (prism.intent === "save_contact") {
+      const contact = await extractSaveContactDetails(text);
+      if (!contact.name || contact.phone.length < 10) return { intent: "chat", searchTerms: [] };
+      return { intent: "save_contact", searchTerms: [], saveContactName: contact.name, saveContactPhone: contact.phone };
+    }
+
+    const details = await extractActionDetails(text, prism.intent as "call" | "message");
     if (!details.contactQuery) {
       return { intent: "chat", searchTerms: [] };
     }
@@ -178,6 +301,11 @@ async function detectAssistantIntentWithLlm(
 - "message": User wants to send a text / WhatsApp / SMS message to a person — including sending details of an active document (e.g. "Send this document detail to Rohan", "WhatsApp Mom that I reached home", "Message Priya the bill amount", "राहुल को इस बिल की जानकारी भेज दो").
 - "sms_lookup": User wants information that likely lives in their phone's SMS inbox (application number, bill, due date, OTP, PNR, tracking/order ID, bank alert). Do NOT choose "sms_lookup" if activeDocument is true and the user is asking about the document.
 - "call_log": User wants to know about recent phone call history (who called last, missed calls, last call, recent calls list, किसने call किया, आखिरी call).
+- "location_share": User wants to know their current location or share it with someone (मैं कहाँ हूँ, where am I, location bhejo).
+- "calendar_read": User asks about upcoming appointments, schedule, events, doctor visits (aaj kya hai, kal appointment, schedule kya hai).
+- "calendar_add": User wants to add a new calendar event or appointment (doctor appointment add karo, event schedule karo).
+- "set_reminder": User wants to set an alarm or reminder (dawai yaad dilao, alarm lagao, reminder set karo, subah uthao).
+- "save_contact": User wants to save a new contact with name and phone number (contact save karo, number save karo).
 - "chat": Normal question, greeting, or question about the active document.
 
 activeDocument=${hasActiveDocument}
@@ -188,7 +316,7 @@ Rules:
 - For "message", set "messageDraft" to the short message the user asked to send (leave "" if they asked to send details from the active document so it can be generated from the document).
 
 Return ONLY valid JSON:
-{"intent":"chat|sms_lookup|call|message|call_log","contactQuery":"","searchTerms":[],"channel":"sms","messageDraft":""}
+{"intent":"chat|sms_lookup|call|message|call_log|location_share|calendar_read|calendar_add|set_reminder|save_contact","contactQuery":"","searchTerms":[],"channel":"sms","messageDraft":""}
 
 User said: "${text}"`;
 
@@ -217,13 +345,8 @@ User said: "${text}"`;
       messageDraft?: unknown;
     };
 
-    const intent: AssistantIntentKind =
-      parsed.intent === "call" ||
-      parsed.intent === "message" ||
-      parsed.intent === "sms_lookup" ||
-      parsed.intent === "call_log"
-        ? parsed.intent
-        : "chat";
+    const VALID = new Set(["call","message","sms_lookup","call_log","location_share","calendar_read","calendar_add","set_reminder","save_contact"]);
+    const intent: AssistantIntentKind = VALID.has(parsed.intent as string) ? (parsed.intent as AssistantIntentKind) : "chat";
 
     const terms = Array.isArray(parsed.searchTerms)
       ? parsed.searchTerms
@@ -244,8 +367,24 @@ User said: "${text}"`;
     const resolvedIntent =
       intent === "sms_lookup" && hasActiveDocument ? "chat" : intent;
 
-    if (resolvedIntent === "call_log") {
-      return { intent: "call_log", searchTerms: [] };
+    if (resolvedIntent === "call_log" || resolvedIntent === "location_share" || resolvedIntent === "calendar_read") {
+      return { intent: resolvedIntent, searchTerms: [] };
+    }
+
+    if (resolvedIntent === "calendar_add") {
+      const cal = await extractCalendarEventDetails(text);
+      return { intent: "calendar_add", searchTerms: [], calendarTitle: cal.title, calendarDaysFromNow: cal.daysFromNow, calendarHour: cal.hour, calendarMinute: cal.minute, calendarDurationMinutes: cal.durationMinutes };
+    }
+
+    if (resolvedIntent === "set_reminder") {
+      const rem = await extractReminderDetails(text);
+      return { intent: "set_reminder", searchTerms: [], reminderLabel: rem.label, reminderHour: rem.hour, reminderMinute: rem.minute };
+    }
+
+    if (resolvedIntent === "save_contact") {
+      const contact = await extractSaveContactDetails(text);
+      if (!contact.name || contact.phone.length < 10) return { intent: "chat", searchTerms: [] };
+      return { intent: "save_contact", searchTerms: [], saveContactName: contact.name, saveContactPhone: contact.phone };
     }
 
     return {

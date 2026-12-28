@@ -36,19 +36,33 @@ import {
   requestSmsPermissionAsync,
 } from '../../modules/saathi-sms';
 import {
+  addSmsReceivedListener,
+  createCalendarEventAsync,
+  getCalendarPermissionAsync,
+  getCallLogPermissionAsync,
   getCallPermissionAsync,
   getContactsPermissionAsync,
-  getCallLogPermissionAsync,
+  getLocationPermissionAsync,
   getSendSmsPermissionAsync,
+  getWriteCalendarPermissionAsync,
+  getWriteContactsPermissionAsync,
   makeDirectCallAsync,
   openWhatsAppMessageAsync,
+  readCalendarEventsAsync,
   readCallLogAsync,
+  requestCalendarPermissionAsync,
+  requestCallLogPermissionAsync,
   requestCallPermissionAsync,
   requestContactsPermissionAsync,
-  requestCallLogPermissionAsync,
+  requestLocationPermissionAsync,
   requestSendSmsPermissionAsync,
+  requestWriteCalendarPermissionAsync,
+  requestWriteContactsPermissionAsync,
+  saveContactAsync,
   searchContactsAsync,
   sendDirectSmsAsync,
+  setAlarmAsync,
+  getLocationAsync,
 } from '../../modules/saathi-actions';
 import {
   addSharedItemsListener,
@@ -64,9 +78,12 @@ import { VoiceMicButton } from '../components/VoiceMicButton';
 import { getStrings } from '../i18n/strings';
 import {
   answerVoiceWithCallLog,
+  answerVoiceWithCalendar,
+  answerVoiceWithLocation,
   answerVoiceWithSms,
   checkServerHealth,
   DEFAULT_SERVER_URL,
+  getTtsAudio,
   loadServerUrl,
   saveServerUrl,
   sendDocumentToBackend,
@@ -258,6 +275,25 @@ export function HomeScreen({
     [player, playerStatus.playing, replyPlayer]
   );
 
+  // Real-time SMS OTP listener — auto-reads incoming OTPs/bank alerts via TTS
+  useEffect(() => {
+    const sub = addSmsReceivedListener(async (event) => {
+      const isOtp = /\b\d{4,8}\b/.test(event.body) || /otp|verification|password|code/i.test(event.body);
+      if (!isOtp) return;
+      try {
+        const ttsRes = await getTtsAudio({ serverUrl, text: `New message from ${event.address}: ${event.body}`, languageCode: languageCode ?? 'hi-IN' });
+        if (ttsRes.audioUrl) void playReplyAudio(ttsRes.audioUrl);
+      } catch { /* silent */ }
+      setActivityCard({
+        id: `otp-${Date.now()}`,
+        kind: 'notice',
+        title: `SMS from ${event.address}`,
+        message: event.body,
+      });
+    });
+    return () => sub?.remove();
+  }, [languageCode, playReplyAudio, serverUrl]);
+
   const sendClipToServer = useCallback(
     async (uri: string, durationMillis: number) => {
       setIsSending(true);
@@ -413,6 +449,108 @@ export function HomeScreen({
             uri,
           });
           if (ctxResult.audioUrl) void playReplyAudio(ctxResult.audioUrl);
+          return;
+        }
+
+        // Location intent
+        if (result.action === 'location_share' && result.transcript) {
+          const granted = (await getLocationPermissionAsync()) || (await requestLocationPermissionAsync());
+          const loc = granted ? await getLocationAsync() : null;
+          const ctxResult = await answerVoiceWithLocation({
+            serverUrl,
+            transcript: result.transcript,
+            languageCode: result.languageCode ?? languageCode,
+            lat: loc?.lat ?? null,
+            lng: loc?.lng ?? null,
+            address: loc?.address ?? '',
+          });
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setReplyAudioUrl(ctxResult.audioUrl);
+          setActivityCard({ id: `resp-${Date.now()}`, kind: 'response', transcript: result.transcript, answer: ctxResult.answer, audioUrl: ctxResult.audioUrl, durationMillis, uri });
+          if (ctxResult.audioUrl) void playReplyAudio(ctxResult.audioUrl);
+          return;
+        }
+
+        // Calendar read intent
+        if (result.action === 'calendar_read' && result.transcript) {
+          const granted = (await getCalendarPermissionAsync()) || (await requestCalendarPermissionAsync());
+          const events = granted ? await readCalendarEventsAsync(30) : [];
+          const ctxResult = await answerVoiceWithCalendar({
+            serverUrl,
+            transcript: result.transcript,
+            languageCode: result.languageCode ?? languageCode,
+            events: events.map((e) => ({ title: e.title, startMs: e.startMs, endMs: e.endMs, allDay: e.allDay, location: e.location ?? '' })),
+          });
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setReplyAudioUrl(ctxResult.audioUrl);
+          setActivityCard({ id: `resp-${Date.now()}`, kind: 'response', transcript: result.transcript, answer: ctxResult.answer, audioUrl: ctxResult.audioUrl, durationMillis, uri });
+          if (ctxResult.audioUrl) void playReplyAudio(ctxResult.audioUrl);
+          return;
+        }
+
+        // Calendar add intent — confirm before creating
+        if (result.action === 'calendar_add' && result.calendarTitle && result.calendarStartMs) {
+          const pending: PendingAction = {
+            id: `cal-add-${Date.now()}`,
+            kind: 'calendar_add',
+            contactName: result.calendarTitle,
+            relation: 'Calendar event',
+            detail: new Date(result.calendarStartMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+            confirmLabel: 'Add Event',
+            cancelLabel: 'Cancel',
+            calendarTitle: result.calendarTitle,
+            calendarStartMs: result.calendarStartMs,
+            calendarDurationMinutes: result.calendarDurationMinutes,
+          };
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setReplyAudioUrl(result.audioUrl);
+          setActivityCard({ id: `resp-${Date.now()}`, kind: 'response', transcript: result.transcript, answer: result.answer, audioUrl: result.audioUrl, durationMillis, uri });
+          setConfirmAction(pending);
+          if (result.audioUrl) void playReplyAudio(result.audioUrl);
+          return;
+        }
+
+        // Set reminder/alarm intent — confirm before setting
+        if (result.action === 'set_reminder' && result.reminderHour !== undefined && result.reminderMinute !== undefined) {
+          const pending: PendingAction = {
+            id: `alarm-${Date.now()}`,
+            kind: 'set_reminder',
+            contactName: result.reminderLabel ?? 'Reminder',
+            relation: 'Alarm',
+            detail: `${String(result.reminderHour).padStart(2, '0')}:${String(result.reminderMinute).padStart(2, '0')}`,
+            confirmLabel: 'Set Alarm',
+            cancelLabel: 'Cancel',
+            reminderLabel: result.reminderLabel,
+            reminderHour: result.reminderHour,
+            reminderMinute: result.reminderMinute,
+          };
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setReplyAudioUrl(result.audioUrl);
+          setActivityCard({ id: `resp-${Date.now()}`, kind: 'response', transcript: result.transcript, answer: result.answer, audioUrl: result.audioUrl, durationMillis, uri });
+          setConfirmAction(pending);
+          if (result.audioUrl) void playReplyAudio(result.audioUrl);
+          return;
+        }
+
+        // Save contact intent — confirm before saving
+        if (result.action === 'save_contact' && result.saveContactName && result.saveContactPhone) {
+          const pending: PendingAction = {
+            id: `save-contact-${Date.now()}`,
+            kind: 'save_contact',
+            contactName: result.saveContactName,
+            phoneNumber: result.saveContactPhone,
+            relation: 'New contact',
+            detail: result.saveContactPhone,
+            confirmLabel: 'Save Contact',
+            cancelLabel: 'Cancel',
+            saveContactName: result.saveContactName,
+            saveContactPhone: result.saveContactPhone,
+          };
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setReplyAudioUrl(result.audioUrl);
+          setActivityCard({ id: `resp-${Date.now()}`, kind: 'response', transcript: result.transcript, answer: result.answer, audioUrl: result.audioUrl, durationMillis, uri });
+          setConfirmAction(pending);
+          if (result.audioUrl) void playReplyAudio(result.audioUrl);
           return;
         }
 
@@ -892,6 +1030,55 @@ export function HomeScreen({
           message: opened
             ? `Message ready for ${action.contactName}. Tap Send in WhatsApp.`
             : `Make sure WhatsApp is installed on this phone.`,
+        });
+        return;
+      }
+
+      // Save contact intent
+      if (action.kind === 'save_contact' && action.saveContactName && action.saveContactPhone) {
+        const hasWritePerm = (await getWriteContactsPermissionAsync()) || (await requestWriteContactsPermissionAsync());
+        if (!hasWritePerm) {
+          setActivityCard({ id: `contact-perm-${Date.now()}`, kind: 'notice', title: 'Permission needed', message: 'Please allow Contacts write permission to save this contact.' });
+          return;
+        }
+        const saved = await saveContactAsync(action.saveContactName, action.saveContactPhone);
+        setActivityCard({
+          id: `contact-saved-${Date.now()}`,
+          kind: 'notice',
+          title: saved ? 'Contact saved' : 'Could not save contact',
+          message: saved ? `${action.saveContactName} · ${action.saveContactPhone}` : `Failed to save ${action.saveContactName}.`,
+        });
+        return;
+      }
+
+      // Calendar add intent
+      if (action.kind === 'calendar_add' && action.calendarTitle && action.calendarStartMs) {
+        const readGranted = (await getCalendarPermissionAsync()) || (await requestCalendarPermissionAsync());
+        const writeGranted = readGranted && ((await getWriteCalendarPermissionAsync()) || (await requestWriteCalendarPermissionAsync()));
+        if (!writeGranted) {
+          setActivityCard({ id: `cal-perm-${Date.now()}`, kind: 'notice', title: 'Permission needed', message: 'Please allow Calendar access to add this event.' });
+          return;
+        }
+        const durationMinutes = action.calendarDurationMinutes ?? 60;
+        const added = await createCalendarEventAsync(action.calendarTitle, action.calendarStartMs, durationMinutes);
+        const startLabel = new Date(action.calendarStartMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        setActivityCard({
+          id: `cal-added-${Date.now()}`,
+          kind: 'notice',
+          title: added ? 'Event added' : 'Could not add event',
+          message: added ? `${action.calendarTitle} · ${startLabel}` : `Failed to add “${action.calendarTitle}”.`,
+        });
+        return;
+      }
+
+      // Set reminder/alarm intent
+      if (action.kind === 'set_reminder' && action.reminderHour !== undefined && action.reminderMinute !== undefined) {
+        await setAlarmAsync(action.reminderLabel ?? 'Reminder', action.reminderHour, action.reminderMinute);
+        setActivityCard({
+          id: `alarm-set-${Date.now()}`,
+          kind: 'notice',
+          title: 'Alarm set',
+          message: `${action.reminderLabel ?? 'Reminder'} at ${String(action.reminderHour).padStart(2,'0')}:${String(action.reminderMinute).padStart(2,'0')}`,
         });
         return;
       }

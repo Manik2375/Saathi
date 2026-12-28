@@ -9,6 +9,9 @@ import {
     detectAssistantIntent,
     draftShareMessage,
     selectRelevantSms,
+    extractReminderDetails,
+    extractCalendarEventDetails,
+    extractSaveContactDetails,
     type SmsInput,
 } from "./services/sarvam105b.js"
 import { synthesizeSpeech, resolveTtsLanguage } from "./services/tts.js"
@@ -232,13 +235,81 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         }
 
         if (assistantIntent.intent === "call_log") {
+            res.json({ action: "call_log", transcript, languageCode: targetLang })
+            return
+        }
+
+        if (assistantIntent.intent === "location_share") {
+            res.json({ action: "location_share", transcript, languageCode: targetLang })
+            return
+        }
+
+        if (assistantIntent.intent === "calendar_read") {
+            res.json({ action: "calendar_read", transcript, languageCode: targetLang })
+            return
+        }
+
+        if (assistantIntent.intent === "calendar_add") {
+            const daysFromNow = assistantIntent.calendarDaysFromNow ?? 0
+            const hour = assistantIntent.calendarHour ?? 10
+            const minute = assistantIntent.calendarMinute ?? 0
+            const startMs = Date.now() + daysFromNow * 86_400_000 + (hour * 3600 + minute * 60) * 1000
+            const timeLabel = `${hour.toString().padStart(2, "0")}:${minute.toString().padStart(2, "0")}`
+            const dayLabel = daysFromNow === 0 ? "today" : daysFromNow === 1 ? "tomorrow" : `in ${daysFromNow} days`
+            const confirmMsg = await askSarvam(
+                `Confirm adding calendar event: "${assistantIntent.calendarTitle}" on ${dayLabel} at ${timeLabel}. Write one calm short sentence asking the user to confirm.`,
+                targetLang
+            )
+            const tts = await generateAndStoreAudio(confirmMsg, targetLang)
             res.json({
-                action: "call_log",
-                needsSms: false,
-                usedSms: false,
-                usedDocument: false,
+                action: "calendar_add",
                 transcript,
+                answer: confirmMsg,
                 languageCode: targetLang,
+                calendarTitle: assistantIntent.calendarTitle,
+                calendarStartMs: startMs,
+                calendarDurationMinutes: assistantIntent.calendarDurationMinutes ?? 60,
+                ...tts,
+            })
+            return
+        }
+
+        if (assistantIntent.intent === "set_reminder") {
+            const hour = assistantIntent.reminderHour ?? 8
+            const minute = assistantIntent.reminderMinute ?? 0
+            const timeLabel = `${hour.toString().padStart(2, "0")}:${minute.toString().padStart(2, "0")}`
+            const confirmMsg = await askSarvam(
+                `Setting alarm for ${timeLabel} with label "${assistantIntent.reminderLabel}". Write one calm short sentence telling the user the alarm will be set and they can confirm.`,
+                targetLang
+            )
+            const tts = await generateAndStoreAudio(confirmMsg, targetLang)
+            res.json({
+                action: "set_reminder",
+                transcript,
+                answer: confirmMsg,
+                languageCode: targetLang,
+                reminderLabel: assistantIntent.reminderLabel ?? "Reminder",
+                reminderHour: hour,
+                reminderMinute: minute,
+                ...tts,
+            })
+            return
+        }
+
+        if (assistantIntent.intent === "save_contact") {
+            const confirmMsg = await askSarvam(
+                `Saving contact: "${assistantIntent.saveContactName}" with number ${assistantIntent.saveContactPhone}. Write one calm short sentence asking the user to confirm before saving.`,
+                targetLang
+            )
+            const tts = await generateAndStoreAudio(confirmMsg, targetLang)
+            res.json({
+                action: "save_contact",
+                transcript,
+                answer: confirmMsg,
+                languageCode: targetLang,
+                saveContactName: assistantIntent.saveContactName,
+                saveContactPhone: assistantIntent.saveContactPhone,
+                ...tts,
             })
             return
         }
@@ -365,6 +436,64 @@ app.post("/api/voice/answer-with-calls", async (req, res) => {
     } catch (err: any) {
         console.error("Call Log Answer Error:", err?.response?.data || err.message)
         res.status(500).json({ error: "Something went wrong", details: err?.response?.data || err.message })
+    }
+})
+
+app.post("/api/voice/answer-with-location", async (req, res) => {
+    const transcript = typeof req.body?.transcript === "string" ? req.body.transcript.trim() : ""
+    const targetLang = resolveTtsLanguage(typeof req.body?.languageCode === "string" ? req.body.languageCode : null)
+    const lat = typeof req.body?.lat === "number" ? req.body.lat : null
+    const lng = typeof req.body?.lng === "number" ? req.body.lng : null
+    const address = typeof req.body?.address === "string" ? req.body.address : ""
+
+    if (!transcript) { res.status(400).json({ error: "Missing transcript" }); return }
+
+    const locationContext = lat !== null && lng !== null
+        ? `User's current location: ${address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`}. Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}.`
+        : "Location permission was denied or location could not be determined."
+
+    try {
+        const answer = await askSarvam(transcript, targetLang, { documentText: locationContext, documentName: "Current Location" })
+        const tts = await generateAndStoreAudio(answer, targetLang)
+        res.json({ transcript, answer, languageCode: targetLang, ...tts })
+    } catch (err: any) {
+        res.status(500).json({ error: "Something went wrong", details: err?.response?.data || err.message })
+    }
+})
+
+app.post("/api/voice/answer-with-calendar", async (req, res) => {
+    const transcript = typeof req.body?.transcript === "string" ? req.body.transcript.trim() : ""
+    const targetLang = resolveTtsLanguage(typeof req.body?.languageCode === "string" ? req.body.languageCode : null)
+    const events = Array.isArray(req.body?.events) ? req.body.events as Array<{ title: string; startMs: number; endMs: number; allDay: boolean; location: string }> : []
+
+    if (!transcript) { res.status(400).json({ error: "Missing transcript" }); return }
+
+    const calendarContext = events.length === 0
+        ? "No upcoming events found in the user's calendar."
+        : events.slice(0, 15).map((e, i) => {
+            const start = new Date(e.startMs).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+            const loc = e.location ? ` @ ${e.location}` : ""
+            return `${i + 1}. ${e.title}${loc} — ${e.allDay ? "All day" : start}`
+        }).join("\n")
+
+    try {
+        const answer = await askSarvam(transcript, targetLang, { documentText: calendarContext, documentName: "Upcoming Calendar" })
+        const tts = await generateAndStoreAudio(answer, targetLang)
+        res.json({ transcript, answer, languageCode: targetLang, ...tts })
+    } catch (err: any) {
+        res.status(500).json({ error: "Something went wrong", details: err?.response?.data || err.message })
+    }
+})
+
+app.post("/api/tts", async (req, res) => {
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : ""
+    const targetLang = resolveTtsLanguage(typeof req.body?.languageCode === "string" ? req.body.languageCode : null)
+    if (!text) { res.status(400).json({ error: "Missing text" }); return }
+    try {
+        const tts = await generateAndStoreAudio(text, targetLang)
+        res.json({ languageCode: targetLang, ...tts })
+    } catch (err: any) {
+        res.status(500).json({ error: "TTS failed", details: err?.response?.data || err.message })
     }
 })
 

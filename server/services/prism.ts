@@ -6,7 +6,17 @@ const API_KEY = process.env.SARVAM_API_KEY;
 const PRISM_ENDPOINT = "https://api.sarvam.ai/v2/systemone";
 const WHATSAPP_THRESHOLD = 0.6;
 
-export type PrismIntentKind = "chat" | "sms_lookup" | "call" | "message" | "call_log";
+export type PrismIntentKind =
+  | "chat"
+  | "sms_lookup"
+  | "call"
+  | "message"
+  | "call_log"
+  | "location_share"
+  | "calendar_read"
+  | "calendar_add"
+  | "set_reminder"
+  | "save_contact";
 
 export interface PrismIntentResult {
   intent: PrismIntentKind;
@@ -64,6 +74,16 @@ export async function classifyIntentWithPrism(
               "User wants to send an SMS, text, or WhatsApp message to a person, including forwarding or sending details from the active document.",
             call_log:
               "User wants to know about recent call history: who called last, missed calls, last outgoing call, recent calls list.",
+            location_share:
+              "User wants to know their current location, where they are, or wants to share their location with someone.",
+            calendar_read:
+              "User wants to know about upcoming calendar events, appointments, schedule, meetings, doctor visits.",
+            calendar_add:
+              "User wants to add, create, or schedule a new calendar event or appointment.",
+            set_reminder:
+              "User wants to set an alarm, reminder, or timer — e.g. medicine reminder, wake-up alarm.",
+            save_contact:
+              "User wants to save or add a new phone contact with a name and number.",
           },
         },
         explicit_whatsapp: {
@@ -89,13 +109,8 @@ export async function classifyIntentWithPrism(
     response.data?.answers?.explicit_whatsapp?.noul ?? 0
   );
 
-  const intent: PrismIntentKind =
-    rawChoice === "call" ||
-    rawChoice === "message" ||
-    rawChoice === "sms_lookup" ||
-    rawChoice === "call_log"
-      ? rawChoice
-      : "chat";
+  const VALID_INTENTS = new Set(["call","message","sms_lookup","call_log","location_share","calendar_read","calendar_add","set_reminder","save_contact"]);
+  const intent: PrismIntentKind = VALID_INTENTS.has(rawChoice ?? "") ? (rawChoice as PrismIntentKind) : "chat";
 
   return {
     intent: intent === "sms_lookup" && hasActiveDocument ? "chat" : intent,
