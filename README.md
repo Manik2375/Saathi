@@ -14,7 +14,7 @@ Modern smartphones are built for fast thumbs, tiny icons, and endless menus. For
 Most people don't need another complicated app. They need a **patient, trusted companion** that speaks their language, understands their phone, and gets small everyday jobs done with one tap.
 
 <div align="center">
-  <img src="./docs/app-home.jpg" alt="Saathi home screen in Hindi" width="320" />
+<img width="320" alt="Saathi home screen in Hindi" src="https://github.com/user-attachments/assets/8160a6b8-23a7-497d-b98c-e049966ec090" />
 </div>
 
 ---
