@@ -2,8 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const SERVER_URL_KEY = '@saathi/server_url';
 
-// Default points to the dev laptop's LAN IP so a physical phone on the same Wi-Fi connects immediately.
-export const DEFAULT_SERVER_URL = 'http://192.168.1.8:3000';
+// Default points to the deployed Railway backend so the app works out of the box.
+export const DEFAULT_SERVER_URL = 'https://saathi-production-9b4f0d84.up.railway.app';
 
 export interface ChatHistoryItem {
   role: 'user' | 'assistant';
