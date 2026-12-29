@@ -56,35 +56,19 @@ General AI assistants are great for open-ended chatting and research—but they 
 
 ## Quick Start
 
-### 1. Download the app
-Download the latest **`Saathi.apk`** from **[GitHub Releases](https://github.com/Manik2375/Saathi/releases)** and install it on your Android phone.
+1. **Download the APK** — Grab the latest **`Saathi.apk`** from **[GitHub Releases](https://github.com/Manik2375/Saathi/releases)**.
+2. **Install & open** — Tap the file to install, pick your language, allow permissions, and start speaking!
 
-### 2. Run the backend server
-Make sure your computer and phone are on the **same Wi-Fi network**, then:
+> Want to build from source or run your own backend locally? See **[DEVELOPMENT.md](./DEVELOPMENT.md)**.
 
-```bash
-cd server
-npm install
-```
+---
 
-Create `server/.env` with your Sarvam AI API key:
-```env
-SARVAM_API_KEY=your_sarvam_api_key_here
-```
+## Play Protect Warning
 
-Start the server:
-```bash
-npm run dev
-```
-The server runs on port `3000` (`http://<your-computer-ip>:3000`).
+Since **Saathi** isn't on the Play Store yet, Play Protect may show a warning.
 
-### 3. Connect the app to your backend
-1. Open **Saathi** on your phone.
-2. Tap the **Settings** (gear) icon in the top-right corner.
-3. Enter your backend URL (for example, `http://192.168.1.8:3000`).
-4. Tap **Test** to confirm the connection—you're ready to speak!
-
-> Looking to build from source, run locally with Metro, or compile your own APK? See **[DEVELOPMENT.md](./DEVELOPMENT.md)**.
+- **Pause Play Protect:** Play Store → Profile icon → **Play Protect** → gear icon → turn off **Scan apps with Play Protect**, install `Saathi.apk`, then turn it back on.
+- **Or install via ADB:** With USB debugging enabled, run `adb install -r Saathi.apk`.
 
 ---
 
@@ -93,7 +77,6 @@ The server runs on port `3000` (`http://<your-computer-ip>:3000`).
 - **Recurring medicine schedules** — Automated daily pill reminders and follow-up nudges without setting each alarm manually.
 - **Scam & fraud SMS protection** — Automatically warn elders in simple language about suspicious links, fake KYC alerts, and OTP scams.
 - **Contact chooser for duplicate names** — Display a clear, large-button picker whenever more than one contact matches a spoken name (e.g., multiple "Rahul" or "Doctor" entries).
-- **Hosted cloud backend** — Deploy the voice server so families can install Saathi and start using it right away without running a computer on home Wi-Fi.
 - **Richer document understanding** — Better support for multi-page PDFs, handwritten prescriptions, and saving key details (amounts, due dates, reference numbers) for quick recall later.
 - **Offline fallback & faster wake-up** — Handle simple commands like calling favorite contacts even on patchy networks.
-- **Family caregiver updates** — Optional, consent-based summaries so children living in another city can help keep track of pending bills or important letters.
+- **Wake-up word** — Start talking hands-free by saying *"Hey Saathi"* (or in your own language) without needing to tap the button.
